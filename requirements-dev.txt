@@ -1,0 +1,7 @@
+-r requirements.txt
+
+# Testing & linting (not bundled into the .exe)
+pytest>=8.0.0
+httpx>=0.27.0   # required by fastapi.testclient.TestClient
+ruff>=0.6.0
+pyinstaller>=6.0.0

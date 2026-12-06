@@ -1,0 +1,738 @@
+"""
+ve_optimizer.py — 16x16 Fuel VE Table Optimizer with transient rejection, wideband O2
+transport delay alignment, Lambda/AFR dual-unit support, and .terx calibration integration.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections import deque
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Deque, Dict, List, Optional, Union
+
+from ..dl_parser import HolleyDatalogParser
+from ..terx_parser import TerxCalibration
+from .vehicle_physics import (
+    FAIRMONT_PLATFORM_SPEC,
+    MAP_AXIS,
+    RPM_AXIS,
+    _nearest_index,
+    compute_manifold_referenced_fuel_metrics,
+    estimate_wideband_transport_delay_s,
+    is_sloppy_transbrake_staging,
+    normalize_vehicle_spec,
+)
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class _HistoryState:
+    """Historical engine operating state for Wideband O2 transport delay alignment."""
+    timestamp_s: float
+    rpm: float
+    map_kpa: float
+    tps: float
+    base_ve: float
+    fuel_psi: float
+    diff_fuel_psi: float
+    knock: float
+    fp_drop: bool
+    is_steady: bool
+
+
+@dataclass
+class VECellAccumulator:
+    """Accumulates steady-state, transport-delay-aligned telemetry hits for a (MAP, RPM) cell."""
+    hits: int = 0
+    sum_afr: float = 0.0
+    sum_target_afr: float = 0.0
+    sum_cl_comp: float = 0.0
+    sum_learn: float = 0.0
+    sum_base_ve: float = 0.0
+    sum_fuel_psi: float = 0.0
+    sum_diff_fuel_psi: float = 0.0
+    sum_knock: float = 0.0
+    fuel_psi_drop_hits: int = 0
+
+    def add_sample(
+        self,
+        afr: float,
+        target_afr: float,
+        cl_comp: float,
+        learn: float,
+        base_ve: float,
+        fuel_psi: float,
+        diff_fuel_psi: float,
+        knock: float,
+        fp_drop: bool,
+    ) -> None:
+        self.hits += 1
+        self.sum_afr += afr
+        self.sum_target_afr += target_afr
+        self.sum_cl_comp += cl_comp
+        self.sum_learn += learn
+        self.sum_base_ve += base_ve
+        self.sum_fuel_psi += fuel_psi
+        self.sum_diff_fuel_psi += diff_fuel_psi
+        self.sum_knock += knock
+        if fp_drop:
+            self.fuel_psi_drop_hits += 1
+
+
+class VETableOptimizer:
+    """
+    16x16 Fuel VE Optimizer (RPM 500..7000 vs MAP 20..260 kPa by default, or exact .terx axes).
+
+    Implements:
+      - Coolant Temp > min_coolant_f verification
+      - DFCO (Decel Fuel Cutoff) exclusion (both Gasoline AFR and Lambda scales)
+      - Transient TPS/MAP rate-of-change rejection (|dTPS/dt| > 25%/s, |dMAP/dt| > 65 kPa/s)
+      - 3rd-gear "Sloppy Transbrake" staging exclusion
+      - Wideband O2 transport delay time-shift (100–150 ms velocity-dependent lookback)
+      - Multiplicative VE correction with per-pass step capping and fuel-pressure-drop interlock
+    """
+
+    def __init__(
+        self,
+        base_fuel_psi: Optional[float] = None,
+        min_coolant_f: Optional[float] = None,
+        d_tps_threshold: float = 25.0,
+        d_map_threshold: float = 65.0,
+        steady_trim_target_pct: float = 2.0,
+        max_step_pct: float = 5.0,
+        min_hits: int = 5,
+        vehicle_spec: Optional[Dict[str, Any]] = None,
+    ):
+        self.vehicle_spec: Dict[str, Any] = normalize_vehicle_spec(vehicle_spec)
+        spec_limits = self.vehicle_spec.get("limits", FAIRMONT_PLATFORM_SPEC["limits"])
+        self.base_fuel_psi = (
+            float(base_fuel_psi)
+            if base_fuel_psi is not None
+            else float(spec_limits.get("base_fuel_psi", 58.0))
+        )
+        self.min_coolant_f = (
+            float(min_coolant_f)
+            if min_coolant_f is not None
+            else float(spec_limits.get("min_coolant_f", 160.0))
+        )
+        self.d_tps_threshold = d_tps_threshold
+        self.d_map_threshold = d_map_threshold
+        self.steady_trim_target_pct = steady_trim_target_pct
+        self.max_step_pct = max_step_pct
+        self.min_hits = min_hits
+        self._loaded_name: Optional[str] = None
+        self._prev_snapshot: Optional[Dict[str, Any]] = None
+        self.tune_history: List[Dict[str, Any]] = []
+        self.loaded_terx_path: Optional[str] = None
+        self.loaded_terx_comment: Optional[str] = None
+        self.loaded_terx_cal: Optional[TerxCalibration] = None
+        self.lambda_samples: int = 0
+
+        self.rpm_axis = list(RPM_AXIS)
+        self.map_axis = list(MAP_AXIS)
+        self.grid: List[List[VECellAccumulator]] = [
+            [VECellAccumulator() for _ in range(16)] for _ in range(16)
+        ]
+        self.total_samples_ingested = 0
+        self.filtered_samples = 0
+        self.transient_rejected_samples = 0
+        self.dfco_rejected_samples = 0
+        self.cold_rejected_samples = 0
+        self.staging_rejected_samples = 0
+        self.enrichment_rejected_samples = 0
+        self.last_source: str = "live"
+
+        self._prev_ts: Optional[float] = None
+        self._prev_tps: Optional[float] = None
+        self._prev_map: Optional[float] = None
+        self._history_buffer: Deque[_HistoryState] = deque(maxlen=64)
+        self._matrix_cache: Dict[tuple, Dict[str, Any]] = {}
+
+        self.default_base_ve: List[List[float]] = self._build_default_base_ve()
+
+    def _invalidate_cache(self) -> None:
+        self._matrix_cache.clear()
+
+    def _build_default_base_ve(self) -> List[List[float]]:
+        """Seeds a realistic baseline 16x16 Turbo LS Base VE curve."""
+        table: List[List[float]] = []
+        for map_val in self.map_axis:
+            row: List[float] = []
+            load_factor = (map_val - 20.0) / 240.0
+            for rpm_val in self.rpm_axis:
+                rpm_curve = 1.0 - abs(rpm_val - 5000.0) / 9200.0
+                ve = (36.0 + load_factor * 54.0) * rpm_curve + (load_factor * 15.0)
+                row.append(round(max(25.0, min(128.0, ve)), 1))
+            table.append(row)
+        return table
+
+    def reset(self) -> None:
+        self.grid = [[VECellAccumulator() for _ in range(16)] for _ in range(16)]
+        self.total_samples_ingested = 0
+        self.filtered_samples = 0
+        self.transient_rejected_samples = 0
+        self.dfco_rejected_samples = 0
+        self.cold_rejected_samples = 0
+        self.staging_rejected_samples = 0
+        self.enrichment_rejected_samples = 0
+        self.lambda_samples = 0
+        self._prev_ts = None
+        self._prev_tps = None
+        self._prev_map = None
+        self._history_buffer.clear()
+        self._invalidate_cache()
+
+    def save_revision(self, note: str = "") -> Dict[str, Any]:
+        """Saves a restorable snapshot of the current VE matrix to tune_history."""
+        if self.total_samples_ingested == 0:
+            return {}
+        rev_id = f"rev_{len(self.tune_history) + 1}_{int(time.time())}"
+        payload = self.get_matrix_payload(include_learn=True, include_comparison=False)
+        grid_data = [
+            [
+                {
+                    "hits": cell.hits,
+                    "sum_afr": cell.sum_afr,
+                    "sum_target_afr": cell.sum_target_afr,
+                    "sum_cl_comp": cell.sum_cl_comp,
+                    "sum_learn": cell.sum_learn,
+                    "sum_base_ve": cell.sum_base_ve,
+                    "sum_fuel_psi": cell.sum_fuel_psi,
+                    "sum_diff_fuel_psi": cell.sum_diff_fuel_psi,
+                    "sum_knock": cell.sum_knock,
+                    "fuel_psi_drop_hits": cell.fuel_psi_drop_hits,
+                }
+                for cell in row
+            ]
+            for row in self.grid
+        ]
+        rev = {
+            "id": rev_id,
+            "timestamp": time.time(),
+            "source": self.last_source,
+            "note": note,
+            "cells_populated": payload.get("cells_populated", 0),
+            "total_samples": self.total_samples_ingested,
+            "grid_data": grid_data,
+        }
+        self.tune_history.append(rev)
+        if len(self.tune_history) > 20:
+            self.tune_history.pop(0)
+        self._invalidate_cache()
+        return rev
+
+    def revert_to_revision(self, rev_id: str) -> Optional[Dict[str, Any]]:
+        """Restores the VE table and accumulators from a historical revision."""
+        target_rev = next((r for r in self.tune_history if r["id"] == rev_id), None)
+        if not target_rev:
+            return None
+        self.reset()
+        grid_data = target_rev.get("grid_data", [])
+        for m_idx in range(min(16, len(grid_data))):
+            for r_idx in range(min(16, len(grid_data[m_idx]))):
+                d = grid_data[m_idx][r_idx]
+                acc = self.grid[m_idx][r_idx]
+                acc.hits = d["hits"]
+                acc.sum_afr = d["sum_afr"]
+                acc.sum_target_afr = d["sum_target_afr"]
+                acc.sum_cl_comp = d["sum_cl_comp"]
+                acc.sum_learn = d["sum_learn"]
+                acc.sum_base_ve = d["sum_base_ve"]
+                acc.sum_fuel_psi = d["sum_fuel_psi"]
+                acc.sum_diff_fuel_psi = d["sum_diff_fuel_psi"]
+                acc.sum_knock = d["sum_knock"]
+                acc.fuel_psi_drop_hits = d["fuel_psi_drop_hits"]
+        self.total_samples_ingested = target_rev.get("total_samples", 0)
+        self.last_source = f"{target_rev.get('source', 'unknown')} (Reverted to {rev_id})"
+        return self.get_matrix_payload()
+
+    def load_terx_tune(self, filepath_or_bytes: Union[str, Path, bytes, bytearray]) -> TerxCalibration:
+        """
+        Load a Holley .terx calibration directly into the optimizer.
+        Updates self.rpm_axis, self.map_axis, and self.default_base_ve to match the vehicle's exact tune.
+        """
+        if isinstance(filepath_or_bytes, (bytes, bytearray)):
+            cal = TerxCalibration.from_bytes(filepath_or_bytes)
+        else:
+            cal = TerxCalibration.from_file(filepath_or_bytes)
+
+        if len(cal.rpm_axis) == 16 and len(cal.map_axis) == 16 and len(cal.ve_table) == 16:
+            self.rpm_axis = [int(round(x)) for x in cal.rpm_axis]
+            self.map_axis = [int(round(x)) for x in cal.map_axis]
+            self.default_base_ve = [[round(cell, 2) for cell in row] for row in cal.ve_table]
+            self.loaded_terx_path = str(cal.filepath) if cal.filepath else None
+            self.loaded_terx_comment = cal.tune_comment or (cal.filepath.name if cal.filepath else "Loaded .terx")
+            self.loaded_terx_cal = cal
+            self.grid = [[VECellAccumulator() for _ in range(16)] for _ in range(16)]
+            self.total_samples_ingested = 0
+            self.last_source = f"TERX: {cal.filepath.name if cal.filepath else 'custom'}"
+            self._invalidate_cache()
+            self.save_revision()
+
+        return cal
+
+    def export_to_terx(
+        self,
+        target_path: Union[str, Path],
+        source_path: Optional[Union[str, Path]] = None,
+        include_learn: bool = True,
+    ) -> TerxCalibration:
+        """
+        Export the recommended VE table directly into a .terx calibration file.
+        If source_path is omitted, uses the previously loaded .terx path.
+        """
+        src = source_path or self.loaded_terx_path
+        if not src:
+            raise ValueError("No source .terx calibration specified or previously loaded")
+
+        cal = TerxCalibration.from_file(src)
+        payload = self.get_matrix_payload(include_learn=include_learn, include_comparison=False)
+
+        new_ve_grid = [[self.default_base_ve[m][r] for r in range(16)] for m in range(16)]
+        for row in payload["rows"]:
+            for cell in row["cells"]:
+                m_val = cell["map_kpa"]
+                r_val = cell["rpm"]
+                m_idx = _nearest_index(self.map_axis, m_val)
+                r_idx = _nearest_index(self.rpm_axis, r_val)
+                new_ve_grid[m_idx][r_idx] = float(cell["recommended_ve"])
+
+        cal.update_ve_table(new_ve_grid)
+        cal.save(target_path)
+        return cal
+
+    def get_history(self) -> List[Dict[str, Any]]:
+        """Returns summary list of past tune revisions (newest first)."""
+        return [
+            {
+                "id": r["id"],
+                "timestamp": r["timestamp"],
+                "source": r["source"],
+                "note": r["note"],
+                "cells_populated": r["cells_populated"],
+                "total_samples": r["total_samples"],
+            }
+            for r in reversed(self.tune_history)
+        ]
+
+    def ingest_row(self, row: Dict[str, float], allow_cold: bool = False) -> bool:
+        """
+        Ingests a single telemetry row (from live CAN snapshot or .dl datalog),
+        performing transient dTPS/dt & dMAP/dt rejection and Wideband O2 transport
+        delay alignment (100-150 ms lookback).
+        """
+        now_ts = float(row.get("timestamp_s") or row.get("timestamp") or time.time())
+        rpm = row.get("rpm", 0.0)
+        map_kpa = row.get("map_kpa", 0.0)
+        tps = row.get("tps", 0.0)
+        afr = row.get("afr_avg") or row.get("afr_left") or 0.0
+        target_afr = row.get("target_afr", 0.0)
+        clt = row.get("coolant_temp", 185.0)
+        cl_comp = row.get("closed_loop_comp", 0.0)
+        learn = row.get("current_learn", 0.0)
+        fuel_psi = row.get("fuel_pressure", self.base_fuel_psi)
+        baro = row.get("baro_kpa", 101.325) or 101.325
+        knock = row.get("knock_retard", 0.0)
+        fuel_pw = row.get("fuel_pw", 2.5)
+
+        d_tps_dt = row.get("tps_roc")
+        d_map_dt = row.get("map_roc")
+        if (d_tps_dt is None or d_map_dt is None) and self._prev_ts is not None:
+            dt = now_ts - self._prev_ts
+            if 0.002 <= dt <= 1.0:
+                if d_tps_dt is None and self._prev_tps is not None:
+                    d_tps_dt = (tps - self._prev_tps) / dt
+                if d_map_dt is None and self._prev_map is not None:
+                    d_map_dt = (map_kpa - self._prev_map) / dt
+            elif dt < 0:
+                self._history_buffer.clear()
+
+        self._prev_ts = now_ts
+        self._prev_tps = tps
+        self._prev_map = map_kpa
+
+        d_tps_abs = abs(d_tps_dt) if d_tps_dt is not None else 0.0
+        d_map_abs = abs(d_map_dt) if d_map_dt is not None else 0.0
+        is_transient = (d_tps_abs > self.d_tps_threshold) or (d_map_abs > self.d_map_threshold)
+
+        if rpm < 400.0 or map_kpa < 15.0:
+            self.filtered_samples += 1
+            return False
+
+        if not allow_cold and (0.1 < clt < self.min_coolant_f):
+            self.filtered_samples += 1
+            self.cold_rejected_samples += 1
+            return False
+
+        afterstart = row.get("afterstart_enrich", 0.0)
+        clt_enrich = row.get("coolant_enrich", 0.0)
+        clt_afr_off = abs(row.get("coolant_afr_offset", 0.0))
+        afterstart_active = (0.5 < abs(afterstart) < 99.0) or (abs(afterstart - 100.0) > 1.0 and afterstart > 90.0)
+        clt_enrich_active = not allow_cold and (
+            (0.5 < abs(clt_enrich) < 99.0) or (abs(clt_enrich - 100.0) > 1.0 and clt_enrich > 90.0) or (clt_afr_off > 0.15)
+        )
+        if afterstart_active or clt_enrich_active:
+            self.filtered_samples += 1
+            self.enrichment_rejected_samples += 1
+            return False
+
+        if is_sloppy_transbrake_staging(row):
+            self.filtered_samples += 1
+            self.staging_rejected_samples += 1
+            return False
+
+        # Exclude DFCO (supports both Gasoline-Scale AFR and Lambda)
+        is_lambda = (0.55 <= afr <= 1.45) and (0.55 <= target_afr <= 1.45)
+        lean_dfco = (afr > 1.15) if is_lambda else (afr > 16.0)
+        if rpm > 1500.0 and tps < 1.5 and (lean_dfco or fuel_pw < 1.1):
+            self.filtered_samples += 1
+            self.dfco_rejected_samples += 1
+            return False
+
+        m_idx_now = _nearest_index(self.map_axis, map_kpa)
+        r_idx_now = _nearest_index(self.rpm_axis, rpm)
+        base_ve_now = (
+            row.get("base_fuel_ve")
+            or row.get("estimated_ve")
+            or self.default_base_ve[m_idx_now][r_idx_now]
+        )
+
+        baro = row.get("baro_kpa", 101.325) or 101.325
+        manifold_psig_now = (map_kpa - baro) * 0.145038
+        default_rail_psig = self.base_fuel_psi + manifold_psig_now
+        raw_fp = row.get("fuel_pressure")
+        fuel_psi = float(raw_fp) if (raw_fp is not None and raw_fp > 0.0) else default_rail_psig
+
+        fp_metrics_now = compute_manifold_referenced_fuel_metrics(
+            fuel_psi_gauge=fuel_psi,
+            map_kpa=map_kpa,
+            baro_kpa=baro,
+            base_fuel_psi=self.base_fuel_psi,
+        )
+        diff_fp_now = float(fp_metrics_now["differential_psi"])
+        fp_drop_now = bool(fp_metrics_now["fp_drop"])
+
+        current_state = _HistoryState(
+            timestamp_s=now_ts,
+            rpm=rpm,
+            map_kpa=map_kpa,
+            tps=tps,
+            base_ve=base_ve_now,
+            fuel_psi=fuel_psi,
+            diff_fuel_psi=diff_fp_now,
+            knock=knock,
+            fp_drop=fp_drop_now,
+            is_steady=not is_transient,
+        )
+        self._history_buffer.append(current_state)
+
+        if is_transient:
+            self.filtered_samples += 1
+            self.transient_rejected_samples += 1
+            return False
+
+        # Validate wideband O2 & Target AFR/Lambda range (Gasoline AFR 8-20 or Lambda 0.55-1.45)
+        valid_afr = (8.0 <= target_afr <= 20.0) and (8.0 <= afr <= 20.0)
+        valid_lambda = (0.55 <= target_afr <= 1.45) and (0.55 <= afr <= 1.45)
+        if not (valid_afr or valid_lambda):
+            self.filtered_samples += 1
+            return False
+        if valid_lambda:
+            self.lambda_samples += 1
+
+        lag_s = estimate_wideband_transport_delay_s(rpm, map_kpa)
+        target_ts = now_ts - lag_s
+        aligned_state = current_state
+        best_dt = abs(current_state.timestamp_s - target_ts)
+        for past in reversed(self._history_buffer):
+            dt_err = abs(past.timestamp_s - target_ts)
+            if dt_err <= best_dt and (now_ts - past.timestamp_s) <= 0.500:
+                aligned_state = past
+                best_dt = dt_err
+
+        if not aligned_state.is_steady:
+            self.filtered_samples += 1
+            self.transient_rejected_samples += 1
+            return False
+
+        m_idx = _nearest_index(self.map_axis, aligned_state.map_kpa)
+        r_idx = _nearest_index(self.rpm_axis, aligned_state.rpm)
+
+        self.grid[m_idx][r_idx].add_sample(
+            afr=afr,
+            target_afr=target_afr,
+            cl_comp=cl_comp,
+            learn=learn,
+            base_ve=aligned_state.base_ve,
+            fuel_psi=aligned_state.fuel_psi,
+            diff_fuel_psi=aligned_state.diff_fuel_psi,
+            knock=aligned_state.knock,
+            fp_drop=aligned_state.fp_drop,
+        )
+        self.total_samples_ingested += 1
+        self._invalidate_cache()
+        return True
+
+    def ingest_datalog(self, file_path: str | Path) -> Dict[str, Any]:
+        """Parse an entire .dl or .dlz file and populate the 16x16 VE matrix."""
+        parser = HolleyDatalogParser(file_path)
+        rows = parser.parse_rows()
+        new_name = Path(file_path).name
+        if self.total_samples_ingested > 0 and self._loaded_name and self._loaded_name != new_name:
+            self._prev_snapshot = self._snapshot()
+        self._loaded_name = new_name
+        self.reset()
+        self.last_source = new_name
+        for r in rows:
+            self.ingest_row(r, allow_cold=False)
+        if self.total_samples_ingested == 0 and rows:
+            self.reset()
+            self.last_source = f"{Path(file_path).name} (cold override)"
+            for r in rows:
+                self.ingest_row(r, allow_cold=True)
+        if self.total_samples_ingested > 0:
+            self.save_revision()
+        return self.get_matrix_payload()
+
+    def export_holley_tsv(self, include_learn: bool = True) -> str:
+        """Tab-delimited 16x16 recommended VE table, ready to paste into Holley's Fuel VE table."""
+        return self.get_matrix_payload(include_learn=include_learn, include_comparison=False)["holley_tsv_ve"]
+
+    def _snapshot(self) -> Dict[str, Any]:
+        payload = self.get_matrix_payload(include_learn=True, include_comparison=False)
+        cells: Dict[str, Dict[str, float]] = {}
+        for row in payload["rows"]:
+            for c in row["cells"]:
+                if c["hits"] > 0:
+                    cells[f"{c['map_kpa']}:{c['rpm']}"] = {
+                        "raw": c["raw_correction_pct"],
+                        "hits": c["hits"],
+                    }
+        return {"source": self.last_source, "cells": cells}
+
+    def _build_comparison(self, current_cells: Dict[str, Dict[str, float]]) -> Optional[Dict[str, Any]]:
+        prev = self._prev_snapshot
+        if not prev:
+            return None
+        shared = [k for k in current_cells if k in prev["cells"]]
+        if not shared:
+            return {
+                "previous_source": prev["source"],
+                "current_source": self.last_source,
+                "cells_compared": 0,
+                "trend": "no_overlap",
+                "summary": "The previous and current logs share no VE cells, so they can't be compared.",
+            }
+        prev_abs = sum(abs(prev["cells"][k]["raw"]) for k in shared) / len(shared)
+        now_abs = sum(abs(current_cells[k]["raw"]) for k in shared) / len(shared)
+        improved = sum(1 for k in shared if abs(current_cells[k]["raw"]) < abs(prev["cells"][k]["raw"]) - 0.5)
+        worsened = sum(1 for k in shared if abs(current_cells[k]["raw"]) > abs(prev["cells"][k]["raw"]) + 0.5)
+        delta = now_abs - prev_abs
+        if delta < -0.3:
+            trend = "improving"
+        elif delta > 0.3:
+            trend = "worse"
+        else:
+            trend = "flat"
+        return {
+            "previous_source": prev["source"],
+            "current_source": self.last_source,
+            "cells_compared": len(shared),
+            "mean_abs_correction_prev_pct": round(prev_abs, 2),
+            "mean_abs_correction_now_pct": round(now_abs, 2),
+            "cells_improved": improved,
+            "cells_worsened": worsened,
+            "trend": trend,
+            "summary": (
+                f"{len(shared)} cells in common: average error {prev_abs:.1f}% -> {now_abs:.1f}% "
+                f"({improved} improved, {worsened} worse)."
+            ),
+        }
+
+    def get_matrix_payload(self, include_learn: bool = True, include_comparison: bool = True) -> Dict[str, Any]:
+        """Returns the full 16x16 matrix (ordered top-to-bottom from highest MAP down to lowest)."""
+        cache_key = (bool(include_learn), bool(include_comparison), self.last_source)
+        cached = self._matrix_cache.get(cache_key)
+        if cached is not None:
+            return dict(cached)
+
+        rows_out: List[Dict[str, Any]] = []
+        cells_touched = 0
+        cells_needing_change = 0
+        fp_warning_cells = 0
+        knock_cells = 0
+        cells_with_active_learn = 0
+        low_confidence_cells = 0
+        limited_cells = 0
+        snapshot_cells: Dict[str, Dict[str, float]] = {}
+        tsv_ve_lines: List[str] = []
+        tsv_corr_lines: List[str] = []
+
+        for m_idx in range(15, -1, -1):
+            map_val = self.map_axis[m_idx]
+            row_cells: List[Dict[str, Any]] = []
+            ve_line_vals: List[str] = []
+            corr_line_vals: List[str] = []
+
+            for r_idx, rpm_val in enumerate(self.rpm_axis):
+                acc = self.grid[m_idx][r_idx]
+                default_ve = self.default_base_ve[m_idx][r_idx]
+
+                if acc.hits == 0:
+                    row_cells.append({
+                        "rpm": rpm_val,
+                        "map_kpa": map_val,
+                        "hits": 0,
+                        "base_ve": default_ve,
+                        "recommended_ve": default_ve,
+                        "correction_pct": 0.0,
+                        "raw_correction_pct": 0.0,
+                        "confidence": "none",
+                        "limited": False,
+                        "cl_comp_pct": 0.0,
+                        "learn_pct": 0.0,
+                        "afr_avg": None,
+                        "target_afr": None,
+                        "fp_warning": False,
+                        "knock_deg": 0.0,
+                    })
+                    ve_line_vals.append(f"{default_ve:.1f}")
+                    corr_line_vals.append("0.0")
+                    continue
+
+                cells_touched += 1
+                avg_afr = acc.sum_afr / acc.hits
+                avg_target = acc.sum_target_afr / acc.hits
+                avg_cl = acc.sum_cl_comp / acc.hits
+                avg_learn = acc.sum_learn / acc.hits
+                avg_base_ve = acc.sum_base_ve / acc.hits
+                avg_fp = acc.sum_fuel_psi / acc.hits
+                avg_diff_fp = acc.sum_diff_fuel_psi / acc.hits
+                avg_knock = acc.sum_knock / acc.hits
+                expected_rail_psi = self.base_fuel_psi + ((map_val - 101.325) * 0.145038)
+
+                if abs(avg_learn) >= 0.5:
+                    cells_with_active_learn += 1
+
+                afr_err_ratio = (avg_afr - avg_target) / max(avg_target, 0.5)
+                learn_mult = (1.0 + (avg_learn / 100.0)) if include_learn else 1.0
+                cl_mult = 1.0 + (avg_cl / 100.0)
+
+                if abs(avg_cl) > 0.05 or (include_learn and abs(avg_learn) > 0.05):
+                    res_mult = (1.0 + 0.5 * afr_err_ratio) if abs(afr_err_ratio) > 0.01 else 1.0
+                    total_mult = (learn_mult * cl_mult * res_mult) - 1.0
+                else:
+                    total_mult = (learn_mult * (1.0 + afr_err_ratio)) - 1.0
+
+                cl_comp_percent = total_mult * 100.0
+                raw_corr_pct = max(-20.0, min(20.0, cl_comp_percent))
+
+                fp_warn = acc.fuel_psi_drop_hits > (acc.hits * 0.25)
+                if fp_warn:
+                    fp_warning_cells += 1
+                    if raw_corr_pct > 0:
+                        raw_corr_pct = 0.0
+
+                if avg_knock >= 1.5:
+                    knock_cells += 1
+
+                if acc.hits < self.min_hits:
+                    confidence = "low"
+                    low_confidence_cells += 1
+                    clamped_corr_pct = 0.0
+                    limited = False
+                else:
+                    confidence = "medium" if acc.hits < self.min_hits * 3 else "high"
+                    clamped_corr_pct = max(-self.max_step_pct, min(self.max_step_pct, raw_corr_pct))
+                    limited = abs(raw_corr_pct) > self.max_step_pct + 1e-9
+                    if limited:
+                        limited_cells += 1
+
+                snapshot_cells[f"{map_val}:{rpm_val}"] = {"raw": raw_corr_pct, "hits": acc.hits}
+
+                if abs(clamped_corr_pct) > self.steady_trim_target_pct:
+                    cells_needing_change += 1
+
+                rec_ve = round(avg_base_ve * (1.0 + (clamped_corr_pct / 100.0)), 1)
+                rec_ve = max(15.0, min(160.0, rec_ve))
+
+                row_cells.append({
+                    "rpm": rpm_val,
+                    "map_kpa": map_val,
+                    "hits": acc.hits,
+                    "base_ve": round(avg_base_ve, 1),
+                    "recommended_ve": rec_ve,
+                    "correction_pct": round(clamped_corr_pct, 1),
+                    "raw_correction_pct": round(raw_corr_pct, 1),
+                    "confidence": confidence,
+                    "limited": limited,
+                    "cl_comp_pct": round(avg_cl, 1),
+                    "learn_pct": round(avg_learn, 1),
+                    "afr_avg": round(avg_afr, 2),
+                    "target_afr": round(avg_target, 2),
+                    "fuel_psi": round(avg_fp, 1),
+                    "expected_rail_psi": round(expected_rail_psi, 1),
+                    "diff_fuel_psi": round(avg_diff_fp, 1),
+                    "fp_warning": fp_warn,
+                    "knock_deg": round(avg_knock, 1),
+                })
+                ve_line_vals.append(f"{rec_ve:.1f}")
+                corr_line_vals.append(f"{clamped_corr_pct:+.1f}")
+
+            rows_out.append({
+                "map_kpa": map_val,
+                "boost_psig": round(max(0.0, (map_val - 101.3) * 0.145038), 1),
+                "cells": row_cells,
+            })
+            tsv_ve_lines.append("\t".join(ve_line_vals))
+            tsv_corr_lines.append("\t".join(corr_line_vals))
+
+        payload = {
+            "platform": self.vehicle_spec.get("vehicle", FAIRMONT_PLATFORM_SPEC["vehicle"]),
+            "engine": self.vehicle_spec.get("engine", FAIRMONT_PLATFORM_SPEC["engine"]),
+            "fuel_unit": "lambda" if (self.total_samples_ingested > 0 and self.lambda_samples > self.total_samples_ingested * 0.5) else "afr",
+            "source": self.last_source,
+            "last_source": self.last_source,
+            "max_step_pct": self.max_step_pct,
+            "min_hits": self.min_hits,
+            "low_confidence_cells": low_confidence_cells,
+            "limited_cells": limited_cells,
+            "cells_populated": cells_touched,
+            "comparison": self._build_comparison(snapshot_cells) if include_comparison else None,
+            "tune_history": self.get_history(),
+            "include_learn": include_learn,
+            "cells_with_active_learn": cells_with_active_learn,
+            "learn_action_notice": (
+                "Fuel Learn % is INCLUDED in these VE values. After pasting into Base Fuel VE, click 'Reset Learn Table' in Terminator X.exe so the ECU does not double-apply Learn!"
+                if include_learn
+                else "Fuel Learn % is EXCLUDED (only Closed-Loop Comp & Wideband AFR error applied). Leave your ECU Fuel Learn table as-is, or use this after clicking 'Transfer Learn to Base'."
+            ),
+            "base_fuel_psi": self.base_fuel_psi,
+            "min_coolant_f": self.min_coolant_f,
+            "steady_trim_target_pct": self.steady_trim_target_pct,
+            "total_samples": self.total_samples_ingested,
+            "filtered_samples": self.filtered_samples,
+            "filter_breakdown": {
+                "transient_roc_rejected": self.transient_rejected_samples,
+                "dfco_rejected": self.dfco_rejected_samples,
+                "cold_engine_rejected": self.cold_rejected_samples,
+                "enrichment_modifier_rejected": self.enrichment_rejected_samples,
+                "sloppy_transbrake_staging_rejected": self.staging_rejected_samples,
+            },
+            "cells_touched": cells_touched,
+            "cells_needing_change": cells_needing_change,
+            "fp_warning_cells": fp_warning_cells,
+            "knock_cells": knock_cells,
+            "rpm_axis": self.rpm_axis,
+            "map_axis_desc": list(reversed(self.map_axis)),
+            "loaded_terx_path": self.loaded_terx_path,
+            "loaded_terx_comment": self.loaded_terx_comment,
+            "rows": rows_out,
+            "holley_tsv_ve": "\r\n".join(tsv_ve_lines),
+            "holley_tsv_correction_pct": "\r\n".join(tsv_corr_lines),
+        }
+        self._matrix_cache[cache_key] = payload
+        return dict(payload)

@@ -1,28 +1,20 @@
+# Holley EFI Intelligence Copilot — runtime dependencies
+
 # CAN bus
 python-can>=4.3.0
-cantools>=39.0.0
-
-# Async runtime
-asyncio-mqtt>=0.16.0  # optional, for future MQTT integration
+pyserial>=3.5
 
 # Database
 aiosqlite>=0.19.0
 
-# Web API + Dashboard
+# Web API + Dashboard (python-multipart is required for UploadFile endpoints)
 fastapi>=0.110.0
 uvicorn[standard]>=0.29.0
-websockets>=12.0
-jinja2>=3.1.0
+python-multipart>=0.0.9
 
 # Gemini AI / LLM Agentic SDK
 google-genai>=3.2.0
 
-# Configuration
+# Configuration & math
 pyyaml>=6.0
-
-# Utilities & Diagnostics
-structlog>=24.1.0
-pyserial>=3.5
 numpy>=1.26.0
-pydantic>=2.0.0
-pytest>=8.0.0

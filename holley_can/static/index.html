@@ -93,6 +93,13 @@
                         <span>📂</span> <span>Load Datalog</span>
                     </button>
                     <input type="file" id="datalog-file-input" accept=".dl,.dlz,.csv" style="display: none;">
+                    <select id="copilot-model-select" class="header-btn secondary-btn" title="Gemini model (Flash = faster, Pro = deeper reasoning)">
+                        <option value="gemini-2.5-flash">Flash</option>
+                        <option value="gemini-2.5-pro">Pro</option>
+                    </select>
+                    <button type="button" id="btn-clear-chat" class="header-btn secondary-btn" title="Clear conversation memory and start a fresh chat">
+                        <span>🧹</span> <span>Clear Chat</span>
+                    </button>
                     <span id="copilot-model-badge" class="badge">Gemini 2.5 Flash</span>
                 </div>
             </div>

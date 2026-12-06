@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import signal
-import sys
 from pathlib import Path
 
 import uvicorn
@@ -150,7 +149,9 @@ async def main():
         listener=listener,
         storage=storage,
         broadcaster=broadcaster,
+        alert_engine=alert_engine,
         cors_origins=api_cfg.get("cors_origins", ["*"]),
+        app_config=config,
     )
 
     # ── Start Uvicorn ────────────────────────────────────────────────

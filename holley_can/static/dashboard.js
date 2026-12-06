@@ -30,6 +30,7 @@ const state = {
 document.addEventListener('DOMContentLoaded', () => {
     initKeyPanel();
     initCopilot();
+    initCopilotControls();
     initOptimizer();
     initHistory();
     initCellModal();
@@ -95,26 +96,73 @@ function initKeyPanel() {
     }
 }
 
+function prettyModelName(model) {
+    const m = String(model || 'gemini-2.5-flash').replace(/^gemini-/, '');
+    return 'Gemini ' + m.split('-').map(s => s.charAt(0).toUpperCase() + s.slice(1)).join(' ');
+}
+
+function initCopilotControls() {
+    const select = document.getElementById('copilot-model-select');
+    const clearBtn = document.getElementById('btn-clear-chat');
+    const feed = document.getElementById('chat-feed');
+
+    if (select) {
+        select.addEventListener('change', async () => {
+            try {
+                await fetch('/api/copilot/set_model', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ model: select.value }),
+                });
+            } catch (err) {
+                console.error('Failed to switch Gemini model:', err);
+            }
+            checkCopilotStatus();
+        });
+    }
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', async () => {
+            try {
+                await fetch('/api/copilot/reset_chat', { method: 'POST' });
+            } catch (err) {
+                console.error('Failed to reset chat memory:', err);
+            }
+            if (feed) {
+                // Keep the opening assistant greeting; remove the rest of the conversation
+                Array.from(feed.querySelectorAll('.chat-msg')).slice(1).forEach(el => el.remove());
+            }
+        });
+    }
+}
+
 async function checkCopilotStatus() {
     const pill = document.getElementById('gemini-status-pill');
     const pillText = document.getElementById('gemini-status-text');
     const modelBadge = document.getElementById('copilot-model-badge');
+    const modelSelect = document.getElementById('copilot-model-select');
 
     try {
         const res = await fetch('/api/copilot/status');
         const data = await res.json();
+        if (modelSelect && data.model) {
+            if (!Array.from(modelSelect.options).some(o => o.value === data.model)) {
+                modelSelect.add(new Option(prettyModelName(data.model), data.model));
+            }
+            modelSelect.value = data.model;
+        }
         if (data.gemini_active) {
             if (pill) {
                 pill.className = 'status-pill gemini-active';
                 pillText.textContent = '✨ GEMINI ACTIVE';
             }
-            if (modelBadge) modelBadge.textContent = 'Gemini 2.5 Flash';
+            if (modelBadge) modelBadge.textContent = prettyModelName(data.model);
         } else if (data.has_api_key) {
             if (pill) {
                 pill.className = 'status-pill watcher';
                 pillText.textContent = '✨ GEMINI READY';
             }
-            if (modelBadge) modelBadge.textContent = 'Gemini 2.5 Flash';
+            if (modelBadge) modelBadge.textContent = prettyModelName(data.model);
         } else {
             if (pill) {
                 pill.className = 'status-pill offline';

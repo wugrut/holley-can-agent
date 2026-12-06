@@ -33,11 +33,45 @@ alerts:
   sensor_dropout_s: 1.0      # Seconds without update before alert
   can_error_rate_pct: 1.0    # Error frame percentage threshold
 
+# Vehicle Profile (defaults to 1980 Ford Fairmont Turbo 4.8L LS; edit for any Holley build)
+vehicle:
+  vehicle: "1980 Ford Fairmont 4-Door 'Boxtop' (Fox Platform)"
+  engine: "GM 4.8L Gen III LS (LM7/LR4)"
+  camshaft: "Elgin E-1840-P Sloppy Stage 2 (228/230 @ .050, .585/.585, 112 LSA) + PAC 1218"
+  turbo: "VS Racing 78/75 on Hooker BlackHeart Manifold + 3in FMIC"
+  ignition: "Stock LS CNP + NGK BR7EF @ 0.022in"
+  fuel_system: "Racetronix 420 LPH + 58 PSI Base (1:1 Boost-Ref) + Siemens Deka 80 lb/hr + Flex Fuel"
+  transmission: "GM 4L80E (Alto Red Eagle, TransGo HD2) + Yank 3600 RPM Stall"
+  rear_axle: "Ford 8.8-inch SN95 (3.73:1 ring & pinion)"
+  final_drive_ratio: 3.73
+  tire_diameter_in: 25.85
+  limits:
+    base_fuel_psi: 58.0
+    standard_boost_min_psi: 12.0
+    standard_boost_max_psi: 15.0
+    pump_blend_boost_cut_psi: 17.0
+    max_e85_boost_psi: 20.0
+    max_rpm: 6800.0
+    min_coolant_f: 160.0
+
+ai:
+  model: gemini-2.5-flash     # gemini-2.5-flash or gemini-2.5-pro
+  max_history_turns: 12
+  temperature: 0.2
+
+paths:
+  watch_dirs:
+    - "G:/My Drive/Holley"    # Optional cloud-synced Holley folder (skipped if not mounted)
+  export_dirs:
+    - "."
+    - "G:/My Drive/Holley"    # Optional cloud mirror (ignored if drive is not mounted)
+  mirror_log_dir: "G:/My Drive/Holley/logs"
+
 api:
-  host: 0.0.0.0              # Listen on all interfaces (WiFi accessible)
+  host: 0.0.0.0               # 0.0.0.0 for phone/tablet WiFi access; use 127.0.0.1 for laptop-only
   port: 8420
   cors_origins:
-    - "*"                    # Allow all origins for local network access
+    - "*"                     # Wildcard disables credentials automatically per CORS spec
 
 dashboard:
   title: "1980 Ford Fairmont Turbo LS — Terminator X Max"

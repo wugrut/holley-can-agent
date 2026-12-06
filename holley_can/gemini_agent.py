@@ -3,15 +3,15 @@ gemini_agent.py — Agentic EFI Calibration & Diagnostics Copilot powered by Goo
 
 Integrates the official google-genai SDK (Gemini 2.5 Flash / Pro) with grounded
 tools for Holley Terminator X / MAX datalogs (.dl / .dlz / .csv), 16x16 VE matrix
-optimization, 1:1 boost-referenced fuel pressure auditing, and 4L80E drivetrain analysis.
+optimization, 1:1 boost-referenced fuel pressure auditing, 4L80E drivetrain/staging
+analysis, post-pull scorecards, and loaded .terx calibration inspection.
 """
 
 from __future__ import annotations
 
 import logging
 import os
-from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 try:
     from google import genai
@@ -22,58 +22,105 @@ except ImportError:
 
 from .copilot_service import CopilotService
 from .dl_parser import HolleyDatalogParser, discover_local_holley_files
-from .tune_optimizer import FAIRMONT_PLATFORM_SPEC, VETableOptimizer
+from .tune_optimizer import (
+    FAIRMONT_PLATFORM_SPEC,
+    PostPullDetector,
+    VETableOptimizer,
+    compare_scorecards,
+    compute_4l80e_converter_metrics,
+    compute_manifold_referenced_fuel_metrics,
+    is_sloppy_transbrake_staging,
+    normalize_vehicle_spec,
+)
 
 logger = logging.getLogger(__name__)
 
-GEMINI_SYSTEM_INSTRUCTION = """
+
+def build_system_instruction(vehicle_spec: Optional[Dict[str, Any]] = None) -> str:
+    """Builds the grounded Gemini system instruction from the active vehicle profile."""
+    spec = normalize_vehicle_spec(vehicle_spec)
+    limits = spec.get("limits", FAIRMONT_PLATFORM_SPEC["limits"])
+    base_fp = float(limits.get("base_fuel_psi", 58.0))
+    std_min = float(limits.get("standard_boost_min_psi", 12.0))
+    std_max = float(limits.get("standard_boost_max_psi", 15.0))
+    pump_cut = float(limits.get("pump_blend_boost_cut_psi", 17.0))
+    e85_max = float(limits.get("max_e85_boost_psi", 20.0))
+    max_rpm = int(round(float(limits.get("max_rpm", 6800.0))))
+    min_clt = int(round(float(limits.get("min_coolant_f", 160.0))))
+    dtps = float(limits.get("d_tps_threshold_pct_s", 25.0))
+
+    return f"""
 You are the Gemini EFI Intelligence Copilot, an expert automotive calibration engineer and diagnostics reasoning assistant.
-You assist a tuner and drag racer working with a 1980 Ford Fairmont powered by a Holley Terminator X MAX ECU.
+You assist a tuner and drag racer working with a {spec.get('vehicle', 'Holley EFI Vehicle')} powered by a Holley Terminator X / X MAX ECU.
 
 TARGET VEHICLE SPECIFICATIONS:
-- Vehicle: 1980 Ford Fairmont 4-Door "Boxtop" (Fox body chassis, ~3,300 lbs curb weight)
-- Engine: GM 4.8L Iron-Block Gen III LS (LM7/LR4)
-- Camshaft: Elgin E-1840-P "Sloppy Stage 2" (228°/230° @ .050", .585"/.585" lift, 112° LSA) + PAC 1218 beehive springs
-- Turbocharger: VS Racing 78/75 cast turbo on Hooker BlackHeart manifold, 3" cold side FMIC, Pre-TB 50mm BOV, 3" exhaust with electric cutout
-- Ignition: Stock LS Coil-Near-Plug (CNP), NGK BR7EF spark plugs gapped @ 0.022"
-- Fuel System: Racetronix 420 LPH in-tank pump, 58 PSI base mechanical rail pressure referenced 1:1 with boost (Aeromotive regulator), Siemens Deka 80 lb/hr High-Z injectors, Continental Flex Fuel sensor (E85 / 93 Octane blend / E40)
-- Transmission: GM 4L80E 4-speed automatic (TransGo HD2 shift kit, Alto Red Eagle clutches), Yank 3600 RPM stall converter
-- Staging / Launch: 3rd-gear mechanical bind-up "Sloppy Transbrake" (targets 3000–3200 RPM @ 0°–5° BTDC on 2-step)
-- Drivetrain: Ford 8.8" rear axle (3.73:1 ring & pinion), 245/45R17 drag radials (~25.85" rolling diameter)
+- Vehicle: {spec.get('vehicle', 'Unknown')} (~{spec.get('curb_weight_lbs', 3300)} lbs curb weight)
+- Engine: {spec.get('engine', 'Unknown')}
+- Camshaft: {spec.get('camshaft', 'Stock/Unknown')}
+- Induction / Turbo: {spec.get('turbo', 'Unknown')}
+- Ignition: {spec.get('ignition', 'Unknown')}
+- Fuel System: {spec.get('fuel_system', f'{base_fp:.0f} PSI base 1:1 boost-referenced')}
+- Transmission: {spec.get('transmission', 'Unknown')}
+- Staging / Launch: {spec.get('staging_strategy', 'Standard')}
+- Drivetrain: {spec.get('rear_axle', 'Unknown')}, {spec.get('tire_size', 'Unknown')} (~{spec.get('tire_diameter_in', 25.85)}" rolling diameter)
 - Safety & Boost Limits:
-  * Standard boost: 12.0 – 15.0 PSI
-  * Pump gas blend cut: 17.0 PSI hard safety threshold
-  * Max E85 boost: 20.0 PSI strictly on verified high-ethanol fuel
-  * Max RPM redline: 6,800 RPM
+  * Standard boost: {std_min:.1f} – {std_max:.1f} PSI
+  * Pump gas blend cut: {pump_cut:.1f} PSI hard safety threshold
+  * Max E85 boost: {e85_max:.1f} PSI strictly on verified high-ethanol fuel
+  * Max RPM redline: {max_rpm:,} RPM
 
 MANDATORY CALIBRATION & REASONING RULES:
-1. NEVER FABRICATE DATA: Every number, RPM, AFR, boost pressure, fuel pressure, or trim must come strictly from loaded datalogs or tool call results. If data is missing or incomplete, explicitly state what is unknown.
-2. 1:1 BOOST REFERENCED FUEL PRESSURE: The fuel system uses a 1:1 boost-referenced regulator with 58 PSI base.
-   Effective fuel rail delta = Fuel Pressure - MAP. At 0 PSI boost (101 kPa), rail pressure should be ~58 PSI. At 14 PSI boost, rail pressure MUST rise to ~72 PSI (72 - 14 = 58 PSI differential). If fuel pressure does not rise 1:1 with boost, warn the tuner immediately of potential lean out or fuel pump starvation.
-3. VE TABLE LEARNING FILTERS: In steady-state VE table optimization, explain why transient throttle changes (|dTPS/dt| > 25%/s), cold coolant (ECT < 160°F), and deceleration fuel cutoff (DFCO) are excluded to prevent corrupted VE cells.
+1. NEVER FABRICATE DATA: Every number, RPM, AFR/Lambda, boost pressure, fuel pressure, slip %, or trim must come strictly from loaded datalogs, calibration files, or tool call results. If data is missing or incomplete, explicitly state what is unknown.
+2. 1:1 BOOST REFERENCED FUEL PRESSURE: The fuel system uses a 1:1 boost-referenced regulator with {base_fp:.1f} PSI base.
+   Effective fuel rail delta = Fuel Pressure - Manifold PSIG. At 0 PSI boost (101.3 kPa), rail pressure should be ~{base_fp:.1f} PSI. At 14 PSI boost, rail pressure MUST rise to ~{base_fp + 14.0:.1f} PSI. If effective differential pressure drops more than 6 PSI below base, warn the tuner immediately of potential lean out or fuel pump starvation and advise NOT adding VE fuel until hardware is checked.
+3. VE TABLE LEARNING FILTERS: In steady-state VE table optimization, explain why transient throttle changes (|dTPS/dt| > {dtps:.0f}%/s), cold coolant (ECT < {min_clt}°F), staging limiter intervals, and deceleration fuel cutoff (DFCO) are excluded to prevent corrupted VE cells.
 4. ACTIONABLE ADVICE: Group your response clearly:
    - 📊 Summary of Telemetry / Log Findings
    - ⚠️ Warnings & Anomalies (if any)
    - 💡 Specific Tuning Recommendations (VE adjustments, timing, fuel pressure, staging)
    - 📋 Next Steps for the Tuner
-"""
+""".strip()
+
+
+# Backwards-compatible default constant
+GEMINI_SYSTEM_INSTRUCTION = build_system_instruction(FAIRMONT_PLATFORM_SPEC)
 
 
 class GeminiAgent:
     """
     Agentic companion that connects Gemini 2.5 with Holley EFI calibration tools.
-    Falls back to offline deterministic rule engine if API key is not supplied.
+    Maintains bounded multi-turn conversation history and falls back to an offline
+    deterministic rule engine if an API key is not supplied.
     """
 
     def __init__(
         self,
         ve_optimizer: Optional[VETableOptimizer] = None,
+        pull_detector: Optional[PostPullDetector] = None,
+        alert_engine: Optional[Any] = None,
         api_key: Optional[str] = None,
         model_name: str = "gemini-2.5-flash",
+        vehicle_spec: Optional[Dict[str, Any]] = None,
+        max_history_turns: int = 12,
+        temperature: float = 0.2,
     ):
-        self.ve_optimizer = ve_optimizer or VETableOptimizer(base_fuel_psi=58.0)
-        self.offline_service = CopilotService(vehicle_name="1980 Ford Fairmont Turbo LS")
+        raw_spec = vehicle_spec if vehicle_spec is not None else (
+            ve_optimizer.vehicle_spec if ve_optimizer is not None else FAIRMONT_PLATFORM_SPEC
+        )
+        self.vehicle_spec: Dict[str, Any] = normalize_vehicle_spec(raw_spec)
+        base_fp = float(self.vehicle_spec.get("limits", {}).get("base_fuel_psi", 58.0))
+        self.ve_optimizer = ve_optimizer or VETableOptimizer(
+            base_fuel_psi=base_fp, vehicle_spec=self.vehicle_spec
+        )
+        self.pull_detector = pull_detector
+        self.alert_engine = alert_engine
+        self.offline_service = CopilotService(
+            vehicle_name=self.vehicle_spec.get("vehicle", "1980 Ford Fairmont Turbo LS")
+        )
         self.model_name = model_name
+        self.temperature = temperature
+        self.max_history_turns = max(1, int(max_history_turns))
+        self._history: List[Dict[str, str]] = []
         self._api_key = api_key or os.environ.get("GEMINI_API_KEY")
         self._client: Optional[Any] = None
 
@@ -102,6 +149,24 @@ class GeminiAgent:
             logger.error("Failed to set Gemini API key: %s", e)
             return False
 
+    def set_model(self, model_name: str) -> str:
+        """Dynamically switch the active Gemini model (e.g. gemini-2.5-flash / gemini-2.5-pro)."""
+        cleaned = model_name.strip()
+        if cleaned:
+            self.model_name = cleaned
+            logger.info("GeminiAgent model updated to %s", self.model_name)
+        return self.model_name
+
+    def clear_history(self) -> int:
+        """Clears multi-turn conversation history and returns how many turns were removed."""
+        count = len(self._history)
+        self._history.clear()
+        return count
+
+    @property
+    def history_length(self) -> int:
+        return len(self._history)
+
     @property
     def is_gemini_active(self) -> bool:
         """Returns True if live Gemini API is ready to receive prompts."""
@@ -110,8 +175,8 @@ class GeminiAgent:
     # ── Grounded Agentic Tools ──────────────────────────────────────────────
 
     def get_vehicle_specs(self) -> Dict[str, Any]:
-        """Returns verified mechanical, engine, turbo, fuel, and transmission specifications of the Fairmont."""
-        return FAIRMONT_PLATFORM_SPEC
+        """Returns verified mechanical, engine, turbo, fuel, and transmission specifications of the vehicle."""
+        return self.vehicle_spec
 
     def list_available_datalogs(self) -> Dict[str, Any]:
         """Discovers and returns all local Holley .dl and .dlz datalogs in Documents/Holley or workspace."""
@@ -139,8 +204,8 @@ class GeminiAgent:
 
     def audit_fuel_system(self, file_path: Optional[str] = None) -> Dict[str, Any]:
         """
-        Audits the 1:1 boost-referenced fuel system on the Fairmont (58 PSI base).
-        Checks whether fuel pressure rises 1:1 with boost (Fuel Pressure - MAP = 58 PSI).
+        Audits the 1:1 boost-referenced fuel system using the unified fuel differential
+        engine (compute_manifold_referenced_fuel_metrics) with barometric compensation.
         """
         if not file_path:
             discovered = discover_local_holley_files()
@@ -154,7 +219,17 @@ class GeminiAgent:
             if not rows:
                 return {"error": "Empty datalog."}
 
-            boost_rows = [r for r in rows if r.get("boost_psig", 0.0) >= 2.0]
+            base_fp = self.ve_optimizer.base_fuel_psi
+            boost_rows = []
+            for r in rows:
+                baro = float(r.get("baro_kpa") or 101.325)
+                map_kpa = float(r.get("map_kpa") or baro)
+                boost = r.get("boost_psig")
+                if boost is None:
+                    boost = (map_kpa - baro) * 0.145038
+                if float(boost) >= 2.0:
+                    boost_rows.append((r, map_kpa, baro, float(boost)))
+
             if not boost_rows:
                 return {
                     "verdict": "NO_BOOST_DETECTED",
@@ -167,33 +242,38 @@ class GeminiAgent:
             max_delta = -999.0
             critical_drops: List[Dict[str, float]] = []
 
-            for r in boost_rows:
-                fp = r.get("fuel_pressure", 0.0)
-                boost = r.get("boost_psig", 0.0)
-                # Effective mechanical rail pressure = fp - boost
-                effective = fp - boost
+            for r, map_kpa, baro, boost in boost_rows:
+                fp = float(r.get("fuel_pressure") or 0.0)
+                metrics = compute_manifold_referenced_fuel_metrics(
+                    fuel_psi_gauge=fp,
+                    map_kpa=map_kpa,
+                    baro_kpa=baro,
+                    base_fuel_psi=base_fp,
+                )
+                effective = float(metrics["differential_psi"])
                 deltas.append(effective)
                 if effective < min_delta:
                     min_delta = effective
                 if effective > max_delta:
                     max_delta = effective
 
-                # If effective rail pressure drops below 53 PSI (base is 58), flag drop
-                if effective < 53.0:
+                if bool(metrics["fp_drop"]):
                     critical_drops.append({
-                        "rpm": r.get("rpm", 0.0),
-                        "boost_psi": boost,
-                        "fuel_psi": fp,
+                        "rpm": float(r.get("rpm", 0.0)),
+                        "boost_psi": round(boost, 1),
+                        "fuel_psi": round(fp, 1),
+                        "expected_rail_psi": float(metrics["expected_rail_psig"]),
                         "effective_rail_psi": round(effective, 1),
-                        "timestamp_s": r.get("timestamp_s", 0.0),
+                        "timestamp_s": float(r.get("timestamp_s", 0.0)),
                     })
 
             avg_delta = sum(deltas) / len(deltas)
-            passed = min_delta >= 53.0 and len(critical_drops) == 0
+            passed = len(critical_drops) == 0
 
             return {
                 "verdict": "PASS" if passed else "WARNING_FUEL_PRESSURE_DROP",
-                "base_target_psi": 58.0,
+                "base_target_psi": base_fp,
+                "drop_threshold_psi": round(base_fp - 6.0, 1),
                 "boost_samples_checked": len(boost_rows),
                 "avg_effective_rail_psi": round(avg_delta, 1),
                 "min_effective_rail_psi": round(min_delta, 1),
@@ -201,13 +281,147 @@ class GeminiAgent:
                 "critical_drop_count": len(critical_drops),
                 "worst_drops": critical_drops[:5],
                 "explanation": (
-                    "Fuel rail pressure tracked boost 1:1 with excellent differential pressure."
+                    "Fuel rail pressure tracked boost 1:1 with healthy injector differential pressure."
                     if passed else
-                    f"Fuel pressure dropped below base differential (minimum effective was {min_delta:.1f} PSI vs 58 PSI target). Check fuel pump flow, voltage, or regulator reference line."
+                    f"Fuel pressure dropped below safe differential (minimum effective was {min_delta:.1f} PSI vs {base_fp:.1f} PSI base target). Check fuel pump flow, voltage, or regulator reference line."
                 ),
             }
         except Exception as e:
             return {"error": f"Fuel system audit failed: {e}"}
+
+    def audit_drivetrain_and_staging(self, file_path: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Audits 4L80E gear progression, torque converter slip % under high-RPM load,
+        and 3rd-gear mechanical bind-up 'Sloppy Transbrake' staging behavior.
+        """
+        if not file_path:
+            discovered = discover_local_holley_files()
+            if not discovered["datalogs"]:
+                return {"error": "No datalogs available to audit drivetrain and staging."}
+            file_path = discovered["datalogs"][0]["path"]
+
+        try:
+            parser = HolleyDatalogParser(file_path)
+            rows = parser.parse_rows()
+            if not rows:
+                return {"error": "Empty datalog."}
+
+            staging_rows = [r for r in rows if is_sloppy_transbrake_staging(r)]
+            high_rpm_rows = [
+                r for r in rows
+                if float(r.get("rpm", 0.0)) >= 4500.0 and float(r.get("vehicle_speed", 0.0)) > 20.0
+            ]
+
+            staging_summary: Dict[str, Any] = {"detected": False, "sample_count": 0}
+            if staging_rows:
+                rpms = [float(r.get("rpm", 0.0)) for r in staging_rows]
+                timings = [float(r.get("ignition_timing", 0.0)) for r in staging_rows]
+                boosts = [
+                    max(0.0, (float(r.get("map_kpa", 101.325)) - float(r.get("baro_kpa") or 101.325)) * 0.145038)
+                    for r in staging_rows
+                ]
+                staging_summary = {
+                    "detected": True,
+                    "sample_count": len(staging_rows),
+                    "avg_rpm": round(sum(rpms) / len(rpms), 0),
+                    "min_rpm": round(min(rpms), 0),
+                    "max_rpm": round(max(rpms), 0),
+                    "min_timing_deg": round(min(timings), 1),
+                    "avg_timing_deg": round(sum(timings) / len(timings), 1),
+                    "peak_staging_boost_psi": round(max(boosts), 1),
+                }
+
+            slip_summary: Dict[str, Any] = {"measured": False, "sample_count": 0}
+            if high_rpm_rows:
+                metrics = [
+                    compute_4l80e_converter_metrics(r, vehicle_spec=self.vehicle_spec)
+                    for r in high_rpm_rows
+                ]
+                slips = [float(m["converter_slip_pct"]) for m in metrics if m["turbine_rpm"] > 100.0]
+                gears = sorted({int(m["gear"]) for m in metrics if m["gear"] > 0})
+                locked_hits = sum(1 for m in metrics if m["converter_locked"])
+                if slips:
+                    slip_summary = {
+                        "measured": True,
+                        "sample_count": len(slips),
+                        "avg_slip_pct": round(sum(slips) / len(slips), 1),
+                        "min_slip_pct": round(min(slips), 1),
+                        "max_slip_pct": round(max(slips), 1),
+                        "gears_observed": gears,
+                        "tcc_locked_samples": locked_hits,
+                        "peak_mph": round(max(float(r.get("vehicle_speed", 0.0)) for r in high_rpm_rows), 1),
+                    }
+
+            return {
+                "file": os.path.basename(str(file_path)),
+                "total_samples": len(rows),
+                "transbrake_staging": staging_summary,
+                "converter_slip": slip_summary,
+            }
+        except Exception as e:
+            return {"error": f"Drivetrain and staging audit failed: {e}"}
+
+    def get_recent_pull_scorecards(self) -> Dict[str, Any]:
+        """
+        Returns recent WOT pull scorecards (peak boost, AFR error, fuel pressure, knock,
+        safety alerts) and pull-to-pull comparison deltas if at least 2 pulls exist.
+        """
+        if not self.pull_detector:
+            return {"count": 0, "scorecards": [], "note": "Pull detector is not attached."}
+
+        cards = list(self.pull_detector.recent_scorecards)
+        compact = [
+            {k: v for k, v in c.items() if k != "trace"}
+            for c in cards[:5]
+        ]
+        comparison = compare_scorecards(cards[0], cards[1]) if len(cards) >= 2 else None
+        return {
+            "count": len(cards),
+            "latest": compact[0] if compact else None,
+            "recent_scorecards": compact,
+            "pull_to_pull_comparison": comparison,
+        }
+
+    def inspect_loaded_calibration(self) -> Dict[str, Any]:
+        """
+        Returns a summary of the currently loaded .terx calibration file (axes, Base VE
+        ranges/corners, and Base Spark timing table summary if decoded).
+        """
+        cal = getattr(self.ve_optimizer, "loaded_terx_cal", None)
+        if not cal:
+            return {
+                "loaded": False,
+                "message": "No .terx calibration file is currently loaded; using default baseline VE curve.",
+                "rpm_axis": self.ve_optimizer.rpm_axis,
+                "map_axis": self.ve_optimizer.map_axis,
+            }
+
+        ve_flat = [v for row in cal.ve_table for v in row] if cal.ve_table else []
+        spark_summary = None
+        if cal.base_spark_table:
+            sp_flat = [v for row in cal.base_spark_table for v in row]
+            # High-load rows (top 4 MAP rows)
+            boost_rows = [v for row in cal.base_spark_table[-4:] for v in row]
+            spark_summary = {
+                "min_deg": round(min(sp_flat), 1),
+                "max_deg": round(max(sp_flat), 1),
+                "avg_deg": round(sum(sp_flat) / len(sp_flat), 1),
+                "high_load_min_deg": round(min(boost_rows), 1),
+                "high_load_max_deg": round(max(boost_rows), 1),
+            }
+
+        return {
+            "loaded": True,
+            "filename": cal.filepath.name if cal.filepath else "in_memory.terx",
+            "checksum_verified": cal.checksum_verified,
+            "tune_comment": cal.tune_comment,
+            "wizard_version": cal.wizard_version,
+            "rpm_axis": [int(round(x)) for x in cal.rpm_axis],
+            "map_axis": [round(x, 1) for x in cal.map_axis],
+            "ve_min": round(min(ve_flat), 1) if ve_flat else None,
+            "ve_max": round(max(ve_flat), 1) if ve_flat else None,
+            "spark_table_summary": spark_summary,
+        }
 
     def get_ve_recommendations(self, include_learn: bool = True) -> Dict[str, Any]:
         """
@@ -244,6 +458,7 @@ class GeminiAgent:
         large_rich_corrections.sort(key=lambda x: x["correction_pct"])
 
         return {
+            "fuel_unit": payload.get("fuel_unit", "afr"),
             "total_steady_state_samples": payload.get("total_samples", 0),
             "cells_with_data": payload.get("cells_populated", 0),
             "low_confidence_cells_left_unchanged": payload.get("low_confidence_cells", 0),
@@ -258,6 +473,13 @@ class GeminiAgent:
 
     # ── Conversational Orchestration ────────────────────────────────────────
 
+    def _append_history(self, user_text: str, assistant_text: str) -> None:
+        self._history.append({"role": "user", "text": user_text})
+        self._history.append({"role": "model", "text": assistant_text})
+        max_msgs = self.max_history_turns * 2
+        if len(self._history) > max_msgs:
+            self._history = self._history[-max_msgs:]
+
     async def ask(
         self,
         question: str,
@@ -266,8 +488,8 @@ class GeminiAgent:
         datalog_path: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
-        Processes a tuner query. Uses Gemini 2.5 with tool calling if API key is active;
-        otherwise delegates to the offline deterministic rule engine.
+        Processes a tuner query. Uses Gemini 2.5 with tool calling and multi-turn
+        history if API key is active; otherwise delegates to the offline rule engine.
         """
         q_clean = question.strip()
         if not q_clean:
@@ -276,10 +498,9 @@ class GeminiAgent:
         # Route to live Gemini if client is ready
         if self.is_gemini_active:
             try:
-                return await self._ask_gemini(q_clean, live_snapshot, datalog_path)
+                return await self._ask_gemini(q_clean, live_snapshot, active_alerts, datalog_path)
             except Exception as e:
                 logger.error("Gemini API call failed, falling back to offline engine: %s", e)
-                # Fall through to offline engine with error notice
 
         # Fallback to offline rule engine
         offline_res = self.offline_service.ask(
@@ -287,32 +508,37 @@ class GeminiAgent:
             snapshot=live_snapshot or {},
             active_alerts=active_alerts or [],
         )
+        self._append_history(q_clean, str(offline_res.get("answer", "")))
         offline_res["engine"] = "offline_rule_synthesizer"
         offline_res["gemini_available"] = GENAI_AVAILABLE
         offline_res["has_api_key"] = bool(self._api_key)
+        offline_res["history_turns"] = len(self._history) // 2
         return offline_res
 
     async def _ask_gemini(
         self,
         question: str,
         live_snapshot: Optional[Dict[str, Any]] = None,
+        active_alerts: Optional[List[Any]] = None,
         datalog_path: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Executes query through Gemini 2.5 with tools enabled."""
+        """Executes query through Gemini with grounded tools and multi-turn conversation memory."""
         import asyncio
 
-        # Tools list for Gemini
         tools = [
             self.get_vehicle_specs,
             self.list_available_datalogs,
             self.analyze_datalog,
             self.audit_fuel_system,
+            self.audit_drivetrain_and_staging,
+            self.get_recent_pull_scorecards,
+            self.inspect_loaded_calibration,
             self.get_ve_recommendations,
         ]
 
         config = types.GenerateContentConfig(
-            system_instruction=GEMINI_SYSTEM_INSTRUCTION,
-            temperature=0.2,
+            system_instruction=build_system_instruction(self.vehicle_spec),
+            temperature=self.temperature,
             tools=tools,
         )
 
@@ -320,25 +546,46 @@ class GeminiAgent:
         if datalog_path:
             user_content += f"\nActive Datalog File: {datalog_path}"
         if live_snapshot:
-            # Provide high-level live telemetry context
             rpm = live_snapshot.get("rpm", {}).get("value", 0.0)
             map_kpa = live_snapshot.get("map_kpa", {}).get("value", 101.3)
             afr = live_snapshot.get("afr_avg", {}).get("value", 14.7)
-            fp = live_snapshot.get("fuel_pressure", {}).get("value", 58.0)
-            user_content += f"\nLive Snapshot: RPM={rpm:.0f}, MAP={map_kpa:.1f} kPa, AFR={afr:.2f}, FuelPressure={fp:.1f} PSI"
+            fp = live_snapshot.get("fuel_pressure", {}).get("value", self.ve_optimizer.base_fuel_psi)
+            user_content += f"\nLive Snapshot: RPM={rpm:.0f}, MAP={map_kpa:.1f} kPa, AFR/Lambda={afr:.2f}, FuelPressure={fp:.1f} PSI"
+        if active_alerts:
+            alert_msgs = [
+                a.message if hasattr(a, "message") else str(a.get("message", a))
+                for a in active_alerts[:5]
+            ]
+            user_content += f"\nActive Live Alerts: {'; '.join(alert_msgs)}"
 
-        # Run generate_content in thread pool to avoid blocking async event loop
+        # Build multi-turn contents list for Gemini
+        contents: List[Any] = []
+        for turn in self._history:
+            contents.append(
+                types.Content(
+                    role=turn["role"],
+                    parts=[types.Part.from_text(text=turn["text"])],
+                )
+            )
+        contents.append(
+            types.Content(
+                role="user",
+                parts=[types.Part.from_text(text=user_content)],
+            )
+        )
+
         loop = asyncio.get_running_loop()
         response = await loop.run_in_executor(
             None,
             lambda: self._client.models.generate_content(
                 model=self.model_name,
-                contents=user_content,
+                contents=contents,
                 config=config,
             ),
         )
 
         answer_text = response.text or "Analysis completed."
+        self._append_history(user_content, answer_text)
 
         return {
             "question": question,
@@ -348,5 +595,5 @@ class GeminiAgent:
             "model": self.model_name,
             "gemini_available": True,
             "has_api_key": True,
+            "history_turns": len(self._history) // 2,
         }
-

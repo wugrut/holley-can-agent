@@ -20,12 +20,10 @@ from typing import Any, Callable, Coroutine, Optional
 import can
 
 from .protocol import (
-    CHANNEL_BY_NAME,
     CHANNEL_MAP,
     DecodedFrame,
     decode_frame,
     decode_racepak_frame,
-    extract_channel_index,
     extract_ecu_serial,
     decode_sensor_status_flags,
     is_ecu_announcement,

@@ -9,7 +9,7 @@ analysis of live and historical ECU data.
 from __future__ import annotations
 
 import time
-from typing import Any, Optional
+from typing import Any
 
 from .listener import CANListener
 from .storage import TimeSeriesStorage

@@ -1,0 +1,11 @@
+[tool.ruff]
+line-length = 140
+target-version = "py312"
+extend-exclude = [".venv", "scratch", "build", "dist"]
+
+[tool.ruff.lint]
+# F = pyflakes (undefined names, unused imports): guards against NameError regressions
+select = ["F"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

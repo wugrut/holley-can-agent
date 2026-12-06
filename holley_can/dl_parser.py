@@ -453,6 +453,9 @@ def discover_local_holley_files(extra_dirs: Optional[List[str | Path]] = None) -
             if p.exists():
                 search_roots.append(p)
 
+    # Directories configured in config.yaml (paths.watch_dirs / paths.export_dirs)
+    from .paths import get_configured_dirs
+    search_roots.extend(get_configured_dirs())
     # Deduplicate search roots preserving order
     valid_roots: List[Path] = []
     seen_roots: set[str] = set()

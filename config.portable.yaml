@@ -51,6 +51,21 @@ storage:
   database: ./data/copilot_sessions.db
   reports_dir: ./reports
 
+# AI Copilot Settings
+ai:
+  model: gemini-2.5-flash
+  max_history_turns: 12
+  temperature: 0.2
+
+# Optional Sync & Export Paths
+paths:
+  watch_dirs:
+    - "G:/My Drive/Holley"
+  export_dirs:
+    - "."
+    - "G:/My Drive/Holley"
+  mirror_log_dir: "G:/My Drive/Holley/logs"
+
 # Web Dashboard & Live Telemetry Settings
 api:
   host: 127.0.0.1

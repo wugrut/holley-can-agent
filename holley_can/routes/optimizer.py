@@ -1,0 +1,154 @@
+﻿"""
+Datalog discovery/analysis and 16x16 VE optimizer routes.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Optional
+
+from fastapi import FastAPI, File, Query, UploadFile
+
+from ..security import sanitize_upload_filename, validate_allowed_path
+
+logger = logging.getLogger(__name__)
+
+
+def register(app: FastAPI, ctx) -> None:
+    listener = ctx.listener
+    ve_optimizer = ctx.ve_optimizer
+    pull_detector = ctx.pull_detector
+    handoff_watcher = ctx.handoff_watcher
+    matrix_with_context = ctx.matrix_with_context
+    extra_allowed_dirs = ctx.extra_allowed_dirs
+
+    # â”€â”€ Offline .DL / .DLZ Binary Datalog Discovery & Analysis API â”€â”€â”€â”€â”€â”€
+
+    @app.get("/api/datalogs/discover")
+    async def discover_datalogs():
+        """Scans Documents/Holley for local .dl, .dlz, and .terx files."""
+        from ..dl_parser import discover_local_holley_files
+        return discover_local_holley_files()
+
+    @app.post("/api/datalogs/analyze")
+    async def analyze_datalog_endpoint(payload: Optional[dict] = None):
+        """
+        Parses a Holley .dl or .dlz binary datalog, returns min/max/avg + WOT summary,
+        and optionally injects its peak-RPM telemetry snapshot into the live dashboard.
+        """
+        from ..dl_parser import HolleyDatalogParser, discover_local_holley_files
+
+        file_path = (payload or {}).get("path")
+        inject_to_live = (payload or {}).get("inject_to_live", True)
+        row_index = int((payload or {}).get("row_index", -1))
+
+        if not file_path:
+            found = discover_local_holley_files()
+            if not found["datalogs"]:
+                return {"status": "error", "message": "No .dl or .dlz files found on disk."}
+            file_path = found["datalogs"][0]["path"]
+        else:
+            file_path = str(validate_allowed_path(file_path, (".dl", ".dlz", ".csv"), extra_allowed_dirs))
+
+        try:
+            parser = HolleyDatalogParser(file_path)
+            summary = parser.summarize()
+            ve_optimizer.ingest_datalog(file_path)
+            if inject_to_live and hasattr(listener, "inject_decoded_frames"):
+                frames = parser.to_decoded_frames(row_index=row_index)
+                await listener.inject_decoded_frames(frames)
+                summary["injected_channels"] = len(frames)
+            return {"status": "success", "summary": summary}
+        except Exception as e:
+            logger.error("Datalog analysis failed for %s: %s", file_path, e)
+            return {"status": "error", "message": str(e)}
+
+    # â”€â”€ AI Tune Optimizer (16x16 VE Matrix + Ctrl+V TSV + Post-Pull) â”€â”€â”€â”€
+
+    @app.get("/api/optimizer/matrix")
+    async def get_optimizer_matrix(include_learn: bool = Query(True, description="Whether to fold Fuel Learn % into Base VE recommendations")):
+        """Returns the 16x16 VE Hit & Correction Matrix, Holley TSV clipboard string, and Post-Pull scorecards."""
+        payload = matrix_with_context(include_learn=include_learn)
+        payload["handoff_mode"] = handoff_watcher.handoff_mode
+        payload["last_auto_ingested_log"] = handoff_watcher.last_auto_ingested_log
+        return payload
+
+    @app.post("/api/optimizer/ingest_datalog")
+    async def optimizer_ingest_datalog(payload: Optional[dict] = None):
+        """Loads a .dl or .dlz datalog (or latest log in Documents/Holley) into the 16x16 VE Optimizer."""
+        from ..dl_parser import discover_local_holley_files
+
+        from ..dl_parser import HolleyDatalogParser
+
+        file_path = (payload or {}).get("path")
+        if not file_path:
+            found = discover_local_holley_files()
+            if not found["datalogs"]:
+                return {"status": "error", "message": "No .dl or .dlz datalog files found in Documents/Holley."}
+            file_path = found["datalogs"][0]["path"]
+        else:
+            file_path = str(validate_allowed_path(file_path, (".dl", ".dlz", ".csv"), extra_allowed_dirs))
+
+        try:
+            handoff_watcher._ingest_file(file_path)
+            parser = HolleyDatalogParser(file_path)
+            if hasattr(listener, "inject_decoded_frames"):
+                await listener.inject_decoded_frames(parser.to_decoded_frames())
+            matrix = matrix_with_context()
+            matrix["handoff_mode"] = handoff_watcher.handoff_mode
+            return {"status": "success", "matrix": matrix}
+        except Exception as e:
+            logger.error("Optimizer datalog ingest error: %s", e)
+            return {"status": "error", "message": str(e)}
+
+    @app.post("/api/datalog/upload")
+    async def upload_datalog(file: UploadFile = File(...)):
+        """Uploads and analyzes a Holley .dl / .dlz / .csv datalog directly from the browser."""
+        safe_name = sanitize_upload_filename(file.filename, (".dl", ".dlz", ".csv"))
+        upload_dir = Path("./data/uploads")
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        dest_path = upload_dir / safe_name
+        content = await file.read()
+        with open(dest_path, "wb") as f:
+            f.write(content)
+
+        try:
+            from ..dl_parser import HolleyDatalogParser
+            parser = HolleyDatalogParser(str(dest_path))
+            summary = parser.summarize()
+            handoff_watcher._ingest_file(str(dest_path))
+            matrix = matrix_with_context()
+            return {
+                "status": "success",
+                "filename": safe_name,
+                "path": str(dest_path),
+                "summary": summary,
+                "matrix": matrix,
+            }
+        except Exception as e:
+            logger.error("Failed to process uploaded datalog: %s", e)
+            return {"status": "error", "message": str(e)}
+
+    @app.post("/api/optimizer/reset")
+    async def optimizer_reset():
+        """Resets the 16x16 VE accumulator cells for a fresh tuning pass."""
+        ve_optimizer.reset()
+        pull_detector.recent_scorecards.clear()
+        return {"status": "success", "matrix": matrix_with_context()}
+
+    @app.get("/api/optimizer/history")
+    async def optimizer_get_history():
+        """Returns list of past tune revisions in this session."""
+        return {"status": "success", "history": ve_optimizer.get_history()}
+
+    @app.post("/api/optimizer/revert")
+    async def optimizer_revert(payload: dict):
+        """Reverts active VE recommendations to a selected historical revision."""
+        rev_id = (payload or {}).get("id")
+        if not rev_id:
+            return {"status": "error", "message": "Missing revision id"}
+        res = ve_optimizer.revert_to_revision(rev_id)
+        if res is None:
+            return {"status": "error", "message": f"Revision {rev_id} not found"}
+        return {"status": "success", "matrix": matrix_with_context()}

@@ -15,13 +15,12 @@ import argparse
 import asyncio
 import logging
 import os
-import signal
 import sys
 import time
 import webbrowser
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 import yaml
 
@@ -51,10 +50,10 @@ def get_base_path() -> Path:
     return Path(__file__).resolve().parent
 
 
-def setup_diagnostic_logging() -> List[Path]:
+def setup_diagnostic_logging(config: Optional[dict] = None) -> List[Path]:
     """
     Attaches rotating file log handlers to <base_path>/logs/holley_copilot.log
-    and (if Google Drive is mounted at G:\\My Drive\\Holley) mirrors logs there
+    and (if configured in paths.mirror_log_dir and its parent exists) mirrors logs there
     so connection issues on a tuning laptop sync straight back automatically.
     """
     from logging.handlers import RotatingFileHandler
@@ -67,9 +66,11 @@ def setup_diagnostic_logging() -> List[Path]:
     root = logging.getLogger()
 
     candidate_dirs = [get_base_path() / "logs"]
-    gdrive_dir = Path("G:/My Drive/Holley/logs")
-    if Path("G:/My Drive/Holley").exists() and gdrive_dir.resolve() != candidate_dirs[0].resolve():
-        candidate_dirs.append(gdrive_dir)
+    mirror_cfg = ((config or {}).get("paths") or {}).get("mirror_log_dir")
+    if mirror_cfg:
+        mirror_dir = Path(mirror_cfg)
+        if mirror_dir.parent.exists() and mirror_dir.resolve() != candidate_dirs[0].resolve():
+            candidate_dirs.append(mirror_dir)
 
     for log_dir in candidate_dirs:
         try:
@@ -156,6 +157,7 @@ async def run_preflight(
     Non-destructive hardware sniffer to verify CAN bus connectivity, termination,
     baud rate (1 Mbps), and Holley HEFI frame reception before starting a tune or log.
     """
+    from app.can.frame import RawCANFrame
     from app.hardware.detection import discover_available_adapters
     from app.hardware.usb_can import UsbCanAdapter
     from app.protocol.hefi import (
@@ -622,13 +624,15 @@ def run_dashboard(
         storage=storage,
         alert_engine=alert_engine,
         broadcaster=broadcaster,
-        cors_origins=["*"],
+        cors_origins=cfg.get("api", {}).get("cors_origins", ["*"]),
+        app_config=cfg,
     )
 
     if open_browser:
+        browser_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
         def _open():
             time.sleep(1.2)
-            webbrowser.open(f"http://{host}:{port}")
+            webbrowser.open(f"http://{browser_host}:{port}")
         import threading
         threading.Thread(target=_open, daemon=True).start()
 
@@ -671,6 +675,7 @@ def main() -> None:
     dash_p.add_argument("--interface", type=str, default=None, help="CAN interface (holley, pcan, slcan, simulator)")
     dash_p.add_argument("--channel", type=str, default=None, help="Channel name or COM port")
     dash_p.add_argument("--bitrate", type=int, default=1_000_000, help="Bitrate in bps")
+    dash_p.add_argument("--host", type=str, default=None, help="Bind host (default: config api.host or 127.0.0.1)")
     dash_p.add_argument("--port", type=int, default=8420, help="HTTP server port (default: 8420)")
     dash_p.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
 
@@ -683,8 +688,8 @@ def main() -> None:
     sim_p.add_argument("--vehicle-name", type=str, default="Holley Terminator X MAX Vehicle", help="Vehicle identifier")
 
     args = parser.parse_args()
-    log_files = setup_diagnostic_logging()
     config = load_config(args.config)
+    log_files = setup_diagnostic_logging(config)
     can_cfg = config.get("can", {})
 
     # Default to 'dashboard' if no subcommand provided (e.g. user double-clicked .exe)
@@ -741,12 +746,14 @@ def main() -> None:
                 iface = raw_iface
             chan = getattr(args, "channel", None) or can_cfg.get("channel") or default_channel_for_interface(iface)
             br = getattr(args, "bitrate", None) or can_cfg.get("bitrate", 1_000_000)
+            host = getattr(args, "host", None) or config.get("api", {}).get("host", "127.0.0.1")
             port = getattr(args, "port", None) or config.get("api", {}).get("port", 8420)
             no_browser = getattr(args, "no_browser", False)
             run_dashboard(
                 interface=iface,
                 channel=chan,
                 bitrate=br,
+                host=host,
                 port=port,
                 open_browser=not no_browser,
                 config_dict=config,

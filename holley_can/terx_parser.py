@@ -21,14 +21,12 @@ Reverse Engineered Specification:
 
 from __future__ import annotations
 
-import glob
 import logging
-import os
 import struct
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Union
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +83,7 @@ class TerxCalibration:
     calculated_crc: int = 0
 
     # Decoded primary tables
+    chunk_start_offset: int = 0x117C
     map_axis: List[float] = field(default_factory=list)
     rpm_axis: List[float] = field(default_factory=list)
     ve_table: List[List[float]] = field(default_factory=list)  # 16 rows (MAP) x 16 cols (RPM)
@@ -118,17 +117,23 @@ class TerxCalibration:
             calculated_crc=calculated_crc,
         )
 
-        # Header (24 bytes) & ICF directory (up to 0x1170)
+        # Header (24 bytes) & ICF directory (up to chunk_start)
         inst.header_bytes = bytes(raw[:24])
         chunk_start = struct.unpack('<I', raw[20:24])[0]
-        # In standard files chunk_start is 0x1170, chunks begin at 0x117c (12 bytes after)
-        inst.icf_directory_bytes = bytes(raw[24:0x1170])
+        # In standard files chunk_start is 0x1170, chunks begin at chunk_start + 12 (0x117C)
+        if 24 <= chunk_start < len(raw) - 24:
+            dir_end = chunk_start
+            pos = chunk_start + 12
+        else:
+            dir_end = 0x1170
+            pos = 0x117C
+        inst.chunk_start_offset = pos
+        inst.icf_directory_bytes = bytes(raw[24:dir_end])
 
         # Extract comments / metadata from ICF directory
         inst._extract_metadata()
 
         # Parse chunks
-        pos = 0x117C
         while pos < len(raw):
             if pos + 12 > len(raw):
                 break
@@ -213,13 +218,12 @@ class TerxCalibration:
             return
 
         payload = spark_chunk.payload
-        # In Spark ICF, the 16x16 timing table is located by searching for 256 floats in range [-10, 60]
-        # or at standard offset. Let's scan payload for 256 float timing grid
+        # In Spark ICF, locate 256-float timing grid (supports both NA and low-timing boosted/E85 maps)
         for i in range(0, len(payload) - 1024, 4):
             floats = struct.unpack('<256f', payload[i : i + 1024])
             if all(-10.0 <= x <= 65.0 for x in floats):
                 avg = sum(floats) / 256.0
-                if 12.0 <= avg <= 36.0 and len(set(floats)) > 15:
+                if 5.0 <= avg <= 42.0 and len(set(floats)) > 10:
                     self.base_spark_table = [list(floats[r * 16 : (r + 1) * 16]) for r in range(16)]
                     break
 
@@ -271,7 +275,7 @@ class TerxCalibration:
         """
         # Re-pack raw bytes up to the footer checksum
         # We preserve header & ICF directory and serialize chunks
-        buf = bytearray(self.raw_data[:0x117C])
+        buf = bytearray(self.raw_data[:self.chunk_start_offset])
 
         for chunk in self.chunks:
             if chunk.block_id == CHUNK_FOOTER_ID:
@@ -325,13 +329,15 @@ def discover_terx_files(search_paths: Optional[List[Union[str, Path]]] = None) -
     Search standard local directories for Holley Terminator X .terx calibration files.
     """
     if not search_paths:
+        from .paths import get_configured_dirs
+
         home = Path.home()
         search_paths = [
             home / "Desktop",
             home / "OneDrive" / "Desktop",
             home / "Documents" / "Holley",
             home / "OneDrive" / "Documents" / "Holley",
-            Path(r"G:\My Drive\Holley"),
+            *get_configured_dirs(),  # paths.watch_dirs from config.yaml (e.g. cloud-synced Holley folder)
         ]
 
     found: List[Path] = []

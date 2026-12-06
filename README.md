@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Google GenAI: Gemini 2.5](https://img.shields.io/badge/AI-Google_Gemini_2.5-4285F4.svg)](https://aistudio.google.com/)
 [![Executable: Standalone .EXE](https://img.shields.io/badge/Windows-Standalone_.EXE-00e676.svg)]()
-[![Tests: 135 Passing](https://img.shields.io/badge/Tests-135%2F135_Passing-brightgreen.svg)]()
+[![Tests: 143 Passing](https://img.shields.io/badge/Tests-143%2F143_Passing-brightgreen.svg)]()
 
 ---
 
@@ -215,4 +215,4 @@ tests/test_vehicle.py ...                                                [100%]
 
 Distributed under the MIT License.
 
-**Passive Read-Only Safety Invariant:** Holley EFI Intelligence Copilot is an observation, diagnostics, and calibration decision-support tool. It operates in passive read-only mode and **never** writes to ECU EEPROM or transmits unsolicited calibration flashes over CAN.
+**Passive CAN Read-Only Safety Invariant:** Holley EFI Intelligence Copilot operates in strictly passive listen-only mode on the CAN bus and **never** transmits CAN frames or flashes ECU EEPROM. When you explicitly export a `.terx` calibration, it writes a new versioned local file (`*_copilot_vN.terx`) with a verified CRC-32 checksum without overwriting your original tune or writing to the ECU.

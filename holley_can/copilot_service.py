@@ -8,7 +8,6 @@ and optionally leverages LLM providers (Gemini / Claude / OpenAI) when configure
 
 from __future__ import annotations
 
-import os
 import time
 from typing import Any, Dict, List, Optional
 
@@ -177,7 +176,7 @@ class CopilotService:
             severity = "normal"
 
             lines = [
-                f"### ⛽ Closed-Loop Fueling & Learn Diagnostic",
+                "### ⛽ Closed-Loop Fueling & Learn Diagnostic",
                 "",
                 f"- **Measured AFR:** **{afr_avg:.2f}** | **Target AFR:** **{target_afr:.2f}** (Error: `{afr_delta:+.2f}`)",
                 f"- **Current Closed-Loop Learn:** **{learn:+.1f}%**",
@@ -220,7 +219,7 @@ class CopilotService:
             is_boosted = map_kpa > 105.0
 
             lines = [
-                f"### 📈 Boost & High-Load Telemetry Assessment",
+                "### 📈 Boost & High-Load Telemetry Assessment",
                 "",
                 f"- **MAP Sensor:** **{map_kpa:.1f} kPa** ({'Boost: **' + str(round(boost_psi, 1)) + ' PSI**' if is_boosted else 'Vacuum: **' + str(round(vacuum_inhg, 1)) + ' inHg**'})",
                 f"- **Throttle Position (TPS):** **{tps:.1f}%**",
@@ -315,7 +314,7 @@ class CopilotService:
             is_hot = coolant > 215.0
             is_crit = coolant > 235.0
             lines = [
-                f"### 🌡️ Thermal Operating Status",
+                "### 🌡️ Thermal Operating Status",
                 "",
                 f"- **Engine Coolant Temp:** **{coolant:.1f} °F**",
                 f"- **Intake Air Temp (IAT):** **{iat:.1f} °F**",
