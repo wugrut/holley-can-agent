@@ -1695,3 +1695,27 @@ body {
   background: rgba(168, 85, 247, 0.45);
   border: 1px dashed #c084fc;
 }
+
+
+/* ─── Multi-Cell Region Selection ────────────────────────────────────────── */
+.selection-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: rgba(255, 190, 11, 0.12);
+  border: 1px solid rgba(255, 190, 11, 0.45);
+  color: #fde68a;
+  font-size: 0.82rem;
+}
+
+.ve-table td.ve-cell-selected {
+  outline: 2px solid #ffbe0b;
+  outline-offset: -2px;
+  background: rgba(255, 190, 11, 0.22) !important;
+  position: relative;
+  z-index: 4;
+}

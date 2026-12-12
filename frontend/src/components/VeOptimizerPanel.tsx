@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { LiveChannel, TerxCalibrationSummary, TuneRevision, VeCell, VeMatrixPayload } from "../types/api";
 import { CellDetailModal } from "./CellDetailModal";
 
@@ -73,8 +73,86 @@ export function VeOptimizerPanel({
   const [terxOpen, setTerxOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [selectedCell, setSelectedCell] = useState<VeCell | null>(null);
+  const [selAnchor, setSelAnchor] = useState<{ m: number; r: number } | null>(null);
+  const [selEnd, setSelEnd] = useState<{ m: number; r: number } | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const dragMovedRef = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
   const terxInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onMouseUp = () => setIsDragging(false);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelAnchor(null);
+        setSelEnd(null);
+      }
+    };
+    window.addEventListener("mouseup", onMouseUp);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mouseup", onMouseUp);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
+  const selBounds = useMemo(() => {
+    if (!selAnchor || !selEnd) return null;
+    return {
+      mMin: Math.min(selAnchor.m, selEnd.m),
+      mMax: Math.max(selAnchor.m, selEnd.m),
+      rMin: Math.min(selAnchor.r, selEnd.r),
+      rMax: Math.max(selAnchor.r, selEnd.r),
+    };
+  }, [selAnchor, selEnd]);
+
+  const selectedCells = useMemo(() => {
+    if (!selBounds || !matrix) return [] as VeCell[];
+    const list: VeCell[] = [];
+    for (let m = selBounds.mMin; m <= selBounds.mMax; m++) {
+      const row = matrix.rows[m];
+      if (!row) continue;
+      for (let r = selBounds.rMin; r <= selBounds.rMax; r++) {
+        const c = row.cells[r];
+        if (c) list.push(c);
+      }
+    }
+    return list;
+  }, [selBounds, matrix]);
+
+  const askGeminiAboutSelection = () => {
+    if (selectedCells.length === 0) return;
+    const maps = selectedCells.map((c) => c.map_kpa);
+    const rpms = selectedCells.map((c) => c.rpm);
+    const minMap = Math.min(...maps);
+    const maxMap = Math.max(...maps);
+    const minRpm = Math.min(...rpms);
+    const maxRpm = Math.max(...rpms);
+    const totalHits = selectedCells.reduce((s, c) => s + c.hits, 0);
+    const touched = selectedCells.filter((c) => c.hits > 0 || c.projected);
+    const avgTrim =
+      touched.length > 0
+        ? touched.reduce((s, c) => s + c.correction_pct, 0) / touched.length
+        : 0;
+    const fpWarnCount = selectedCells.filter((c) => c.fp_warning).length;
+    const maxKnock = Math.max(...selectedCells.map((c) => c.knock_deg || 0));
+
+    const cellLines = selectedCells
+      .slice(0, 32)
+      .map(
+        (c) =>
+          `${c.map_kpa}kPa/${c.rpm}RPM: base=${c.base_ve.toFixed(1)}->rec=${c.recommended_ve.toFixed(1)} (${c.correction_pct >= 0 ? "+" : ""}${c.correction_pct.toFixed(1)}%, hits=${c.hits}${c.projected ? ", projected" : ""}${c.afr_avg != null ? `, AFR=${c.afr_avg.toFixed(2)}/${c.target_afr?.toFixed(2) ?? "?"}` : ""})`
+      )
+      .join("; ");
+
+    const prompt =
+      `Analyze this selected ${selectedCells.length}-cell VE region (${minMap}-${maxMap} kPa × ${minRpm}-${maxRpm} RPM): ` +
+      `total steady hits=${totalHits}, avg trim=${avgTrim >= 0 ? "+" : ""}${avgTrim.toFixed(1)}%, ` +
+      `fuel-pressure warnings=${fpWarnCount}, max knock=${maxKnock.toFixed(1)}°. ` +
+      `Evaluate fueling trend, table smoothness, safety margin, and what to adjust next. ` +
+      `Cells: ${cellLines}`;
+    onAskGemini(prompt);
+  };
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -321,7 +399,35 @@ export function VeOptimizerPanel({
         </div>
       </div>
 
-      <div className="ve-table-wrapper">
+      {selectedCells.length >= 2 && (
+        <div className="selection-action-bar">
+          <span>
+            <strong>{selectedCells.length} cells selected</strong> (
+            {Math.min(...selectedCells.map((c) => c.map_kpa))}–
+            {Math.max(...selectedCells.map((c) => c.map_kpa))} kPa ×{" "}
+            {Math.min(...selectedCells.map((c) => c.rpm))}–
+            {Math.max(...selectedCells.map((c) => c.rpm))} RPM •{" "}
+            {selectedCells.reduce((s, c) => s + c.hits, 0)} hits)
+          </span>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" className="header-btn cta-btn" onClick={askGeminiAboutSelection}>
+              ✨ Ask Gemini About {selectedCells.length} Cells
+            </button>
+            <button
+              type="button"
+              className="header-btn secondary-btn"
+              onClick={() => {
+                setSelAnchor(null);
+                setSelEnd(null);
+              }}
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="ve-table-wrapper" style={{ userSelect: "none" }}>
         <table className="ve-table">
           <thead>
             <tr>
@@ -351,17 +457,47 @@ export function VeOptimizerPanel({
                     liveTrace !== null &&
                     (mIdx === liveTrace.mapLo || mIdx === liveTrace.mapHi) &&
                     (rIdx === liveTrace.rpmLo || rIdx === liveTrace.rpmHi);
+                  const isSelected =
+                    selBounds !== null &&
+                    mIdx >= selBounds.mMin &&
+                    mIdx <= selBounds.mMax &&
+                    rIdx >= selBounds.rMin &&
+                    rIdx <= selBounds.rMax;
                   const liveCls = isPrimary
                     ? " ve-cell-live-primary"
                     : isBracket
                     ? " ve-cell-live-bracket"
                     : "";
+                  const selCls = isSelected ? " ve-cell-selected" : "";
                   return (
                     <td
                       key={`${cell.map_kpa}-${cell.rpm}`}
-                      className={`${cellClass(cell)}${liveCls}`}
-                      onClick={() => setSelectedCell(cell)}
-                      title={`${cell.map_kpa} kPa @ ${cell.rpm} RPM | Hits: ${cell.hits} | Trim: ${cell.correction_pct >= 0 ? "+" : ""}${cell.correction_pct.toFixed(1)}%`}
+                      className={`${cellClass(cell)}${liveCls}${selCls}`}
+                      onMouseDown={(e) => {
+                        if (e.button !== 0) return;
+                        if (e.shiftKey && selAnchor) {
+                          setSelEnd({ m: mIdx, r: rIdx });
+                          dragMovedRef.current = true;
+                        } else {
+                          setSelAnchor({ m: mIdx, r: rIdx });
+                          setSelEnd({ m: mIdx, r: rIdx });
+                          setIsDragging(true);
+                          dragMovedRef.current = false;
+                        }
+                      }}
+                      onMouseEnter={() => {
+                        if (isDragging) {
+                          setSelEnd({ m: mIdx, r: rIdx });
+                          dragMovedRef.current = true;
+                        }
+                      }}
+                      onClick={(e) => {
+                        if (e.shiftKey || dragMovedRef.current) return;
+                        setSelAnchor(null);
+                        setSelEnd(null);
+                        setSelectedCell(cell);
+                      }}
+                      title={`${cell.map_kpa} kPa @ ${cell.rpm} RPM | Hits: ${cell.hits} | Trim: ${cell.correction_pct >= 0 ? "+" : ""}${cell.correction_pct.toFixed(1)}% (Drag or Shift+Click to select a group)`}
                     >
                       <div className="ve-val">{cell.recommended_ve.toFixed(1)}</div>
                       {(cell.hits > 0 || cell.projected) && (
