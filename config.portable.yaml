@@ -53,7 +53,7 @@ storage:
 
 # AI Copilot Settings
 ai:
-  model: gemini-2.5-flash
+  model: gemini-4-hydrogen
   max_history_turns: 12
   temperature: 0.2
 

@@ -167,7 +167,7 @@ export function App() {
         <main className="main-workspace">
           <CopilotPanel
             messages={messages}
-            model={copilotStatus?.model || "gemini-2.5-flash"}
+            model={copilotStatus?.model || "gemini-4-hydrogen"}
             activeLogName={activeLogName}
             asking={asking}
             onModelChange={async (model) => {

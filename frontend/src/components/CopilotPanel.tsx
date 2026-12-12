@@ -81,10 +81,12 @@ export function CopilotPanel({
             className="header-btn secondary-btn"
             value={model}
             onChange={(e) => onModelChange(e.target.value)}
-            title="Gemini model (Flash = faster, Pro = deeper reasoning)"
+            title="Gemini model (Hydrogen = fast agentic default, Neon = deep diagnostics, Carbon = max reasoning, 3.8 Flash = ultra-fast)"
           >
-            <option value="gemini-2.5-flash">Flash</option>
-            <option value="gemini-2.5-pro">Pro</option>
+            <option value="gemini-4-hydrogen">4 Hydrogen (Default)</option>
+            <option value="gemini-4-neon">4 Neon (Deep)</option>
+            <option value="gemini-4-carbon">4 Carbon (Max)</option>
+            <option value="gemini-3.8-flash">3.8 Flash (Fast)</option>
           </select>
           <button
             type="button"

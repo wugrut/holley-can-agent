@@ -1,4 +1,4 @@
-﻿"""
+"""
 Datalog discovery/analysis and 16x16 VE optimizer routes.
 """
 

@@ -1,4 +1,4 @@
-﻿"""
+"""
 Terminator X .terx calibration load/upload/export/download routes.
 """
 

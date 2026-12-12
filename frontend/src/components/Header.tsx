@@ -121,7 +121,7 @@ export function Header({
               <strong>Google Gemini API Key</strong>
               <p>
                 Saved in your browser local storage. Enables multi-turn reasoning and agentic tool
-                calling with Gemini 2.5.
+                calling with Gemini 4.
               </p>
             </div>
             <div className="key-panel-form">

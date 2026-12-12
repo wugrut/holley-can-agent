@@ -55,7 +55,7 @@ vehicle:
     min_coolant_f: 160.0
 
 ai:
-  model: gemini-2.5-flash     # gemini-2.5-flash or gemini-2.5-pro
+  model: gemini-4-hydrogen    # gemini-4-hydrogen, gemini-4-neon, gemini-4-carbon, or gemini-3.8-flash
   max_history_turns: 12
   temperature: 0.2
 

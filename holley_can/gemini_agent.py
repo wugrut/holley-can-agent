@@ -99,7 +99,7 @@ class GeminiAgent:
         pull_detector: Optional[PostPullDetector] = None,
         alert_engine: Optional[Any] = None,
         api_key: Optional[str] = None,
-        model_name: str = "gemini-2.5-flash",
+        model_name: str = "gemini-4-hydrogen",
         vehicle_spec: Optional[Dict[str, Any]] = None,
         max_history_turns: int = 12,
         temperature: float = 0.2,
@@ -150,7 +150,7 @@ class GeminiAgent:
             return False
 
     def set_model(self, model_name: str) -> str:
-        """Dynamically switch the active Gemini model (e.g. gemini-2.5-flash / gemini-2.5-pro)."""
+        """Dynamically switch the active Gemini model (e.g. gemini-4-hydrogen, gemini-4-neon, gemini-4-carbon, gemini-3.8-flash)."""
         cleaned = model_name.strip()
         if cleaned:
             self.model_name = cleaned

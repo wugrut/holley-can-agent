@@ -151,7 +151,7 @@ def create_app(
         ve_optimizer=ve_optimizer,
         pull_detector=pull_detector,
         alert_engine=alert_engine,
-        model_name=str(ai_cfg.get("model") or "gemini-2.5-flash"),
+        model_name=str(ai_cfg.get("model") or "gemini-4-hydrogen"),
         vehicle_spec=vehicle_cfg,
         max_history_turns=int(ai_cfg.get("max_history_turns") or 12),
         temperature=float(ai_cfg.get("temperature", 0.2)),
