@@ -128,3 +128,70 @@ def test_boost_safety_extrapolation_add_only():
     # Vacuum rows (<= 105 kPa) are never projected
     vac = find_cell(on, 65, 4500)
     assert vac["projected"] is False
+
+
+def test_numpy_byte_swap_4_and_bilinear_ve_and_bank_alert():
+    from holley_can.dl_parser import _byte_swap_4
+    from holley_can.tuning.post_pull import PostPullDetector
+    from holley_can.tuning.ve_optimizer import VETableOptimizer
+
+    # 1. NumPy byte swap handles exact multiples of 4 and trailing bytes
+    assert _byte_swap_4(b"\x01\x02\x03\x04\x05\x06\x07\x08") == b"\x04\x03\x02\x01\x08\x07\x06\x05"
+    assert _byte_swap_4(b"\x01\x02\x03\x04\xaa\xbb") == b"\x04\x03\x02\x01\xaa\xbb"
+
+    # 2. Bilinear 4-cell attribution & IAT heat-soak filtering
+    opt = VETableOptimizer(min_hits=1)
+    opt.map_axis = [20, 35, 50, 65, 80, 95, 105, 120, 140, 160, 180, 200, 220, 240, 250, 260]
+    opt.rpm_axis = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000, 6250, 6500, 6750, 7000]
+    opt.reset()
+
+    # Midpoint between 160/180 kPa and 4000/4500 RPM -> 0.25 weight to each of the 4 straddling cells
+    accepted = opt.ingest_row({
+        "timestamp_s": 0.1,
+        "rpm": 4250.0,
+        "map_kpa": 170.0,
+        "tps": 80.0,
+        "coolant_temp": 190.0,
+        "iat": 110.0,
+        "afr_avg": 12.0,
+        "target_afr": 11.5,
+        "cl_comp": 3.0,
+        "fuel_pressure": 68.0,
+    })
+    assert accepted is True
+    payload = opt.get_matrix_payload()
+    assert payload["cells_populated"] == 4
+
+    # High-IAT heat soak (> 165 F) is rejected from VE learning
+    rejected = opt.ingest_row({
+        "timestamp_s": 0.2,
+        "rpm": 4250.0,
+        "map_kpa": 170.0,
+        "tps": 80.0,
+        "coolant_temp": 190.0,
+        "iat": 175.0,
+        "afr_avg": 12.0,
+        "target_afr": 11.5,
+        "fuel_pressure": 68.0,
+    })
+    assert rejected is False
+
+    # 3. Bank-to-bank wideband imbalance alert under boost
+    detector = PostPullDetector()
+    card = detector.build_scorecard([
+        {
+            "timestamp_s": i * 0.1,
+            "rpm": 5200.0,
+            "map_kpa": 190.0,
+            "baro_kpa": 101.3,
+            "tps": 95.0,
+            "afr_left": 11.1,
+            "afr_right": 12.1,
+            "afr_avg": 11.6,
+            "target_afr": 11.5,
+            "fuel_pressure": 71.0,
+        }
+        for i in range(6)
+    ])
+    assert card["max_bank_afr_delta"] == 1.0
+    assert any(a["code"] == "bank_imbalance" for a in card["safety_alerts"])

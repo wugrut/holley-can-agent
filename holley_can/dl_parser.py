@@ -12,27 +12,36 @@ supporting:
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import os
 import struct
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
 
 from .protocol import CHANNEL_BY_NAME, DecodedFrame
+
+
+# Bounded in-memory cache for decompressed & parsed datalogs:
+# (resolved_path, mtime_ns, size_bytes) -> (dl_data, was_compressed, format_info, parsed_rows_or_None)
+_PARSED_DL_CACHE: "OrderedDict[Tuple[str, int, int], Dict[str, Any]]" = OrderedDict()
+_PARSED_DL_CACHE_MAX = 8
 
 
 # ─── DLZ Decompressor (Ported from holley-efi-parser/dlz_decompressor.py) ────
 
 def _byte_swap_4(data: bytes) -> bytes:
-    """Swap bytes in each 4-byte group: [A,B,C,D] -> [D,C,B,A]."""
-    result = bytearray()
-    for i in range(0, len(data), 4):
-        chunk = data[i:i + 4]
-        if len(chunk) == 4:
-            result.extend((chunk[3], chunk[2], chunk[1], chunk[0]))
-        else:
-            result.extend(chunk)
-    return bytes(result)
+    """Swap bytes in each 4-byte group: [A,B,C,D] -> [D,C,B,A] (NumPy vectorized)."""
+    n = len(data)
+    if n < 4:
+        return bytes(data)
+    n4 = (n // 4) * 4
+    swapped = np.frombuffer(data, dtype=np.uint32, count=n4 // 4).byteswap().tobytes()
+    if n4 == n:
+        return swapped
+    return swapped + data[n4:]
 
 
 def _rle_decompress(data: bytes) -> bytes:
@@ -174,6 +183,20 @@ class HolleyDatalogParser:
 
     def __init__(self, file_path: str | Path):
         self.file_path = Path(file_path)
+        st = self.file_path.stat()
+        self._cache_key: Tuple[str, int, int] = (
+            str(self.file_path.resolve()),
+            st.st_mtime_ns,
+            st.st_size,
+        )
+        cached = _PARSED_DL_CACHE.get(self._cache_key)
+        if cached is not None:
+            _PARSED_DL_CACHE.move_to_end(self._cache_key)
+            self.dl_data = cached["dl_data"]
+            self.was_compressed = cached["was_compressed"]
+            self.format_info = cached["format_info"]
+            return
+
         raw = self.file_path.read_bytes()
         if self.file_path.suffix.lower() == ".dlz":
             self.dl_data = decompress_dlz(raw)
@@ -185,6 +208,15 @@ class HolleyDatalogParser:
         self.format_info = self._detect_format()
         if not self.format_info:
             raise ValueError(f"Unsupported or corrupt Holley datalog: {self.file_path.name}")
+
+        _PARSED_DL_CACHE[self._cache_key] = {
+            "dl_data": self.dl_data,
+            "was_compressed": self.was_compressed,
+            "format_info": self.format_info,
+            "rows": None,
+        }
+        while len(_PARSED_DL_CACHE) > _PARSED_DL_CACHE_MAX:
+            _PARSED_DL_CACHE.popitem(last=False)
 
     def _detect_format(self) -> Optional[Dict[str, Any]]:
         if len(self.dl_data) < 64:
@@ -262,6 +294,10 @@ class HolleyDatalogParser:
         Parse rows into normalized channel dicts:
         [{"timestamp_s": 0.0, "rpm": 719.8, "map_kpa": 43.9, ...}, ...]
         """
+        cached_entry = _PARSED_DL_CACHE.get(self._cache_key)
+        if max_rows is None and cached_entry is not None and cached_entry.get("rows") is not None:
+            return cached_entry["rows"]
+
         info = self.format_info
         ds = info["data_start"]
         bpr = info["bytes_per_row"]
@@ -311,6 +347,8 @@ class HolleyDatalogParser:
 
             rows.append(row_dict)
 
+        if max_rows is None and cached_entry is not None:
+            cached_entry["rows"] = rows
         return rows
 
     def summarize(self) -> Dict[str, Any]:

@@ -45,12 +45,14 @@ class AutoHandoffWatcher:
         self.max_ingest_retries = 3
         self.handoff_mode: str = "initializing"
         self.last_auto_ingested_log: Optional[str] = None
+        self._last_reclaim_attempt: float = 0.0
+        self._reclaim_cooldown_s: float = 5.0
 
     async def start(self) -> None:
         if self._running:
             return
         self._running = True
-        files = discover_local_holley_files()
+        files = await asyncio.to_thread(discover_local_holley_files)
         for dl in files.get("datalogs", []):
             self._seen_mtimes[dl["path"]] = dl["modified"]
         for tune in files.get("tunes", []):
@@ -59,7 +61,7 @@ class AutoHandoffWatcher:
         if self.preload_latest and files.get("datalogs") and self.ve_optimizer.total_samples_ingested == 0:
             latest = files["datalogs"][0]
             try:
-                self._ingest_file(latest["path"])
+                await asyncio.to_thread(self._ingest_file, latest["path"])
             except Exception as e:
                 logger.debug("Initial datalog preload skipped: %s", e)
 
@@ -111,18 +113,44 @@ class AutoHandoffWatcher:
         return stable
 
     async def _watch_loop(self) -> None:
+        import time
+
         while self._running:
             try:
                 from app.hardware.detection import check_holley_software_lock
-                lock_info = check_holley_software_lock()
+                lock_info = await asyncio.to_thread(check_holley_software_lock)
+                iface = getattr(self.listener, "interface", "")
+                is_holley_usb = iface in ("holley", "holley_usbcan")
+                is_running = getattr(self.listener, "_running", False)
+
                 if lock_info.get("locked"):
+                    # Yield WinUSB cable cleanly when Terminator X.exe opens
+                    if is_holley_usb and is_running and hasattr(self.listener, "stop"):
+                        logger.info("Terminator X.exe detected — yielding Holley WinUSB cable.")
+                        try:
+                            await self.listener.stop()
+                        except Exception as e:
+                            logger.debug("Yield stop error: %s", e)
                     self.handoff_mode = "watching_holley_datalog_folder (Terminator X.exe active)"
-                elif getattr(self.listener, "_running", False):
-                    self.handoff_mode = f"live_can_streaming ({getattr(self.listener, 'interface', 'can0')})"
+                elif is_running:
+                    self.handoff_mode = f"live_can_streaming ({iface or 'can0'})"
+                elif is_holley_usb and hasattr(self.listener, "start"):
+                    # Automatically reclaim WinUSB cable after Terminator X.exe closes
+                    now = time.monotonic()
+                    if (now - self._last_reclaim_attempt) >= self._reclaim_cooldown_s:
+                        self._last_reclaim_attempt = now
+                        try:
+                            await self.listener.start()
+                            logger.info("Reclaimed Holley WinUSB cable for live CAN streaming.")
+                            self.handoff_mode = f"live_can_streaming ({iface})"
+                        except Exception:
+                            self.handoff_mode = "standby_auto_watch"
+                    else:
+                        self.handoff_mode = "standby_auto_watch"
                 else:
                     self.handoff_mode = "standby_auto_watch"
 
-                files = discover_local_holley_files()
+                files = await asyncio.to_thread(discover_local_holley_files)
 
                 for dl in files.get("datalogs", []):
                     p = dl["path"]
@@ -132,8 +160,8 @@ class AutoHandoffWatcher:
                         if not self._is_stable(p):
                             continue
                         try:
-                            result = self._ingest_file(p)
-                            parser = HolleyDatalogParser(p)
+                            result = await asyncio.to_thread(self._ingest_file, p)
+                            frames = await asyncio.to_thread(lambda: HolleyDatalogParser(p).to_decoded_frames())
                         except Exception as e:
                             n = self._fail_counts.get(p, 0) + 1
                             self._fail_counts[p] = n
@@ -145,7 +173,7 @@ class AutoHandoffWatcher:
                         self._seen_mtimes[p] = mtime
                         logger.info("Auto-ingested Holley datalog: %s", dl["name"])
                         if hasattr(self.listener, "inject_decoded_frames"):
-                            await self.listener.inject_decoded_frames(parser.to_decoded_frames())
+                            await self.listener.inject_decoded_frames(frames)
                         if self.on_event_callback:
                             await self.on_event_callback({
                                 "type": "datalog_auto_ingested",

@@ -349,6 +349,10 @@ def create_app(
                 await listener.stop()
             except Exception:
                 pass
+        try:
+            await storage.close()
+        except Exception as e:
+            logger.debug("Storage close error on shutdown: %s", e)
 
     app = FastAPI(
         title="Holley CAN Agent",

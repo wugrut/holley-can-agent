@@ -43,10 +43,37 @@ class _HistoryState:
     is_steady: bool
 
 
+def _bilinear_axis_weights(axis: List[int], val: float) -> List[tuple[int, float]]:
+    """
+    Compute 1D linear interpolation weights along an ascending axis matching
+    Holley Terminator X ECU table interpolation.
+    Returns 1 entry (idx, 1.0) on exact/clamped breakpoints, or 2 entries summing to 1.0.
+    """
+    if not axis:
+        return []
+    if val <= axis[0]:
+        return [(0, 1.0)]
+    if val >= axis[-1]:
+        return [(len(axis) - 1, 1.0)]
+    for i in range(len(axis) - 1):
+        lo, hi = axis[i], axis[i + 1]
+        if lo <= val <= hi:
+            if hi == lo:
+                return [(i, 1.0)]
+            frac = (val - lo) / (hi - lo)
+            if frac <= 1e-6:
+                return [(i, 1.0)]
+            if frac >= 1.0 - 1e-6:
+                return [(i + 1, 1.0)]
+            return [(i, 1.0 - frac), (i + 1, frac)]
+    return [(_nearest_index(axis, val), 1.0)]
+
+
 @dataclass
 class VECellAccumulator:
     """Accumulates steady-state, transport-delay-aligned telemetry hits for a (MAP, RPM) cell."""
     hits: int = 0
+    weight_sum: float = 0.0
     sum_afr: float = 0.0
     sum_target_afr: float = 0.0
     sum_cl_comp: float = 0.0
@@ -55,7 +82,7 @@ class VECellAccumulator:
     sum_fuel_psi: float = 0.0
     sum_diff_fuel_psi: float = 0.0
     sum_knock: float = 0.0
-    fuel_psi_drop_hits: int = 0
+    fuel_psi_drop_hits: float = 0.0
 
     def add_sample(
         self,
@@ -68,18 +95,24 @@ class VECellAccumulator:
         diff_fuel_psi: float,
         knock: float,
         fp_drop: bool,
+        weight: float = 1.0,
     ) -> None:
-        self.hits += 1
-        self.sum_afr += afr
-        self.sum_target_afr += target_afr
-        self.sum_cl_comp += cl_comp
-        self.sum_learn += learn
-        self.sum_base_ve += base_ve
-        self.sum_fuel_psi += fuel_psi
-        self.sum_diff_fuel_psi += diff_fuel_psi
-        self.sum_knock += knock
+        w = max(0.0, float(weight))
+        if w <= 0.0:
+            return
+        if w >= 0.25:
+            self.hits += 1
+        self.weight_sum += w
+        self.sum_afr += afr * w
+        self.sum_target_afr += target_afr * w
+        self.sum_cl_comp += cl_comp * w
+        self.sum_learn += learn * w
+        self.sum_base_ve += base_ve * w
+        self.sum_fuel_psi += fuel_psi * w
+        self.sum_diff_fuel_psi += diff_fuel_psi * w
+        self.sum_knock += knock * w
         if fp_drop:
-            self.fuel_psi_drop_hits += 1
+            self.fuel_psi_drop_hits += w
 
 
 class VETableOptimizer:
@@ -195,6 +228,7 @@ class VETableOptimizer:
             [
                 {
                     "hits": cell.hits,
+                    "weight_sum": cell.weight_sum,
                     "sum_afr": cell.sum_afr,
                     "sum_target_afr": cell.sum_target_afr,
                     "sum_cl_comp": cell.sum_cl_comp,
@@ -236,6 +270,7 @@ class VETableOptimizer:
                 d = grid_data[m_idx][r_idx]
                 acc = self.grid[m_idx][r_idx]
                 acc.hits = d["hits"]
+                acc.weight_sum = float(d.get("weight_sum", d["hits"]))
                 acc.sum_afr = d["sum_afr"]
                 acc.sum_target_afr = d["sum_target_afr"]
                 acc.sum_cl_comp = d["sum_cl_comp"]
@@ -374,12 +409,19 @@ class VETableOptimizer:
 
         afterstart = row.get("afterstart_enrich", 0.0)
         clt_enrich = row.get("coolant_enrich", 0.0)
+        air_temp_enrich = row.get("air_temp_enrich", 0.0)
+        iat = row.get("iat", 100.0)
         clt_afr_off = abs(row.get("coolant_afr_offset", 0.0))
         afterstart_active = (0.5 < abs(afterstart) < 99.0) or (abs(afterstart - 100.0) > 1.0 and afterstart > 90.0)
         clt_enrich_active = not allow_cold and (
             (0.5 < abs(clt_enrich) < 99.0) or (abs(clt_enrich - 100.0) > 1.0 and clt_enrich > 90.0) or (clt_afr_off > 0.15)
         )
-        if afterstart_active or clt_enrich_active:
+        mat_enrich_active = (
+            (0.5 < abs(air_temp_enrich) < 99.0)
+            or (abs(air_temp_enrich - 100.0) > 1.0 and air_temp_enrich > 90.0)
+            or (iat > 165.0)
+        )
+        if afterstart_active or clt_enrich_active or mat_enrich_active:
             self.filtered_samples += 1
             self.enrichment_rejected_samples += 1
             return False
@@ -418,7 +460,8 @@ class VETableOptimizer:
             base_fuel_psi=self.base_fuel_psi,
         )
         diff_fp_now = float(fp_metrics_now["differential_psi"])
-        fp_drop_now = bool(fp_metrics_now["fp_drop"])
+        # Interlock VE learning when rail differential drops > 3.0 PSI below base
+        fp_drop_now = bool(fp_metrics_now["fp_drop"]) or float(fp_metrics_now["dp_error_psi"]) < -3.0
 
         current_state = _HistoryState(
             timestamp_s=now_ts,
@@ -463,20 +506,24 @@ class VETableOptimizer:
             self.transient_rejected_samples += 1
             return False
 
-        m_idx = _nearest_index(self.map_axis, aligned_state.map_kpa)
-        r_idx = _nearest_index(self.rpm_axis, aligned_state.rpm)
-
-        self.grid[m_idx][r_idx].add_sample(
-            afr=afr,
-            target_afr=target_afr,
-            cl_comp=cl_comp,
-            learn=learn,
-            base_ve=aligned_state.base_ve,
-            fuel_psi=aligned_state.fuel_psi,
-            diff_fuel_psi=aligned_state.diff_fuel_psi,
-            knock=aligned_state.knock,
-            fp_drop=aligned_state.fp_drop,
-        )
+        # 4-cell bilinear attribution matching Holley Terminator X ECU table interpolation
+        map_weights = _bilinear_axis_weights(self.map_axis, aligned_state.map_kpa)
+        rpm_weights = _bilinear_axis_weights(self.rpm_axis, aligned_state.rpm)
+        for m_i, w_m in map_weights:
+            for r_i, w_r in rpm_weights:
+                cell_w = w_m * w_r
+                self.grid[m_i][r_i].add_sample(
+                    afr=afr,
+                    target_afr=target_afr,
+                    cl_comp=cl_comp,
+                    learn=learn,
+                    base_ve=aligned_state.base_ve,
+                    fuel_psi=aligned_state.fuel_psi,
+                    diff_fuel_psi=aligned_state.diff_fuel_psi,
+                    knock=aligned_state.knock,
+                    fp_drop=aligned_state.fp_drop,
+                    weight=cell_w,
+                )
         self.total_samples_ingested += 1
         self._invalidate_cache()
         return True
@@ -588,14 +635,25 @@ class VETableOptimizer:
         projected_cells = 0
         snapshot_cells: Dict[str, Dict[str, float]] = {}
 
+        spark_table = (
+            self.loaded_terx_cal.base_spark_table
+            if (self.loaded_terx_cal is not None and self.loaded_terx_cal.base_spark_table)
+            else None
+        )
+
         for m_idx in range(15, -1, -1):
             map_val = self.map_axis[m_idx]
             row_cells: List[Dict[str, Any]] = []
             for r_idx, rpm_val in enumerate(self.rpm_axis):
                 acc = self.grid[m_idx][r_idx]
                 default_ve = self.default_base_ve[m_idx][r_idx]
+                spark_deg = (
+                    round(float(spark_table[m_idx][r_idx]), 1)
+                    if spark_table is not None and m_idx < len(spark_table) and r_idx < len(spark_table[m_idx])
+                    else None
+                )
 
-                if acc.hits == 0:
+                if acc.hits == 0 and acc.weight_sum <= 0.0:
                     row_cells.append({
                         "rpm": rpm_val,
                         "map_kpa": map_val,
@@ -614,18 +672,20 @@ class VETableOptimizer:
                         "target_afr": None,
                         "fp_warning": False,
                         "knock_deg": 0.0,
+                        "spark_deg": spark_deg,
                     })
                     continue
 
                 cells_touched += 1
-                avg_afr = acc.sum_afr / acc.hits
-                avg_target = acc.sum_target_afr / acc.hits
-                avg_cl = acc.sum_cl_comp / acc.hits
-                avg_learn = acc.sum_learn / acc.hits
-                avg_base_ve = acc.sum_base_ve / acc.hits
-                avg_fp = acc.sum_fuel_psi / acc.hits
-                avg_diff_fp = acc.sum_diff_fuel_psi / acc.hits
-                avg_knock = acc.sum_knock / acc.hits
+                denom = acc.weight_sum if acc.weight_sum > 0.0 else float(max(acc.hits, 1))
+                avg_afr = acc.sum_afr / denom
+                avg_target = acc.sum_target_afr / denom
+                avg_cl = acc.sum_cl_comp / denom
+                avg_learn = acc.sum_learn / denom
+                avg_base_ve = acc.sum_base_ve / denom
+                avg_fp = acc.sum_fuel_psi / denom
+                avg_diff_fp = acc.sum_diff_fuel_psi / denom
+                avg_knock = acc.sum_knock / denom
                 expected_rail_psi = self.base_fuel_psi + ((map_val - 101.325) * 0.145038)
 
                 if abs(avg_learn) >= 0.5:
@@ -644,7 +704,7 @@ class VETableOptimizer:
                 cl_comp_percent = total_mult * 100.0
                 raw_corr_pct = max(-20.0, min(20.0, cl_comp_percent))
 
-                fp_warn = acc.fuel_psi_drop_hits > (acc.hits * 0.25)
+                fp_warn = acc.fuel_psi_drop_hits > (denom * 0.25)
                 if fp_warn:
                     fp_warning_cells += 1
                     if raw_corr_pct > 0:
@@ -694,6 +754,7 @@ class VETableOptimizer:
                     "diff_fuel_psi": round(avg_diff_fp, 1),
                     "fp_warning": fp_warn,
                     "knock_deg": round(avg_knock, 1),
+                    "spark_deg": spark_deg,
                 })
 
             rows_out.append({
@@ -783,6 +844,7 @@ class VETableOptimizer:
             "map_axis_desc": list(reversed(self.map_axis)),
             "loaded_terx_path": self.loaded_terx_path,
             "loaded_terx_comment": self.loaded_terx_comment,
+            "has_spark_table": spark_table is not None,
             "rows": rows_out,
             "holley_tsv_ve": "\r\n".join(tsv_ve_lines),
             "holley_tsv_correction_pct": "\r\n".join(tsv_corr_lines),

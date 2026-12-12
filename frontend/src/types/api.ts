@@ -73,11 +73,25 @@ export interface PullScorecard {
   trace?: Array<{
     t?: number;
     rpm?: number;
+    boost?: number;
     boost_psig?: number;
     afr?: number;
     target_afr?: number;
     diff_fp?: number;
+    knock?: number;
   }>;
+}
+
+export interface PullComparison {
+  previous_log?: string | null;
+  current_log?: string | null;
+  peak_boost_psig?: number | null;
+  peak_rpm?: number | null;
+  afr_error?: number | null;
+  min_differential_fuel_psi?: number | null;
+  max_knock_retard_deg?: number | null;
+  max_injector_duty_pct?: number | null;
+  afr_error_improved?: boolean | null;
 }
 
 export interface VeCell {
@@ -97,8 +111,10 @@ export interface VeCell {
   afr_avg: number | null;
   target_afr: number | null;
   fp_warning: boolean;
-  diff_fp_avg?: number | null;
+  fuel_psi?: number | null;
+  diff_fuel_psi?: number | null;
   knock_deg: number;
+  spark_deg?: number | null;
 }
 
 export interface VeMatrixRow {
@@ -143,8 +159,10 @@ export interface VeMatrixPayload {
   holley_tsv_correction_pct: string;
   scorecards?: PullScorecard[];
   latest_scorecard?: PullScorecard | null;
+  pull_comparison?: PullComparison | null;
   safety_alerts?: SafetyAlert[];
   safety_level?: "info" | "warning" | "critical";
+  has_spark_table?: boolean;
   handoff_mode?: string;
   last_auto_ingested_log?: string | null;
   tune_history?: TuneRevision[];

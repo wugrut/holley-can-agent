@@ -13,6 +13,8 @@ export function useTelemetrySocket(options: TelemetrySocketOptions = {}) {
   const [connected, setConnected] = useState(false);
   const [fps, setFps] = useState(0);
   const historyRef = useRef<Record<string, number[]>>({});
+  const pendingRef = useRef<Record<string, LiveChannel>>({});
+  const rafIdRef = useRef<number | null>(null);
   const frameCountRef = useRef(0);
   const optionsRef = useRef(options);
   optionsRef.current = options;
@@ -26,6 +28,19 @@ export function useTelemetrySocket(options: TelemetrySocketOptions = {}) {
     let ws: WebSocket | null = null;
     let reconnectTimer: number | null = null;
     let disposed = false;
+
+    const scheduleFlush = () => {
+      if (rafIdRef.current !== null || disposed) return;
+      rafIdRef.current = window.requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        if (disposed) return;
+        const batch = pendingRef.current;
+        if (Object.keys(batch).length > 0) {
+          pendingRef.current = {};
+          setChannels((prev) => ({ ...prev, ...batch }));
+        }
+      });
+    };
 
     const connect = () => {
       if (disposed) return;
@@ -63,8 +78,9 @@ export function useTelemetrySocket(options: TelemetrySocketOptions = {}) {
                   if (arr.length > MAX_SPARKLINE_POINTS) arr.shift();
                   historyRef.current[key] = arr;
                 }
+                pendingRef.current[key] = incoming[key];
               }
-              setChannels((prev) => ({ ...prev, ...incoming }));
+              scheduleFlush();
             }
           } else if (msg.type === "auto_pull_analyzed") {
             optionsRef.current.onAutoPull?.(msg as WsAutoPullEvent);
@@ -83,6 +99,7 @@ export function useTelemetrySocket(options: TelemetrySocketOptions = {}) {
       disposed = true;
       window.clearInterval(fpsTimer);
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (rafIdRef.current !== null) window.cancelAnimationFrame(rafIdRef.current);
       ws?.close();
     };
   }, []);

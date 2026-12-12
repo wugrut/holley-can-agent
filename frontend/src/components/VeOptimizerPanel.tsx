@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { LiveChannel, TerxCalibrationSummary, TuneRevision, VeCell, VeMatrixPayload } from "../types/api";
 import { CellDetailModal } from "./CellDetailModal";
+import { WotPullChart } from "./WotPullChart";
 
 interface VeOptimizerPanelProps {
   matrix: VeMatrixPayload | null;
@@ -72,6 +73,7 @@ export function VeOptimizerPanel({
 }: VeOptimizerPanelProps) {
   const [terxOpen, setTerxOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [tableView, setTableView] = useState<"ve" | "spark">("ve");
   const [selectedCell, setSelectedCell] = useState<VeCell | null>(null);
   const [selAnchor, setSelAnchor] = useState<{ m: number; r: number } | null>(null);
   const [selEnd, setSelEnd] = useState<{ m: number; r: number } | null>(null);
@@ -211,8 +213,25 @@ export function VeOptimizerPanel({
     <section className="panel optimizer-panel">
       <div className="panel-header">
         <div className="panel-title-group">
-          <span className="panel-icon">🎯</span>
-          <h2>16×16 FUEL VE OPTIMIZER</h2>
+          <span className="panel-icon">{tableView === "ve" ? "🎯" : "⚡"}</span>
+          <h2>{tableView === "ve" ? "16×16 FUEL VE OPTIMIZER" : "16×16 BASE SPARK & KNOCK"}</h2>
+          <div className="table-mode-pills">
+            <button
+              type="button"
+              className={`header-btn secondary-btn ${tableView === "ve" ? "active-pill" : ""}`}
+              onClick={() => setTableView("ve")}
+            >
+              ⛽ Fuel VE
+            </button>
+            <button
+              type="button"
+              className={`header-btn secondary-btn ${tableView === "spark" ? "active-pill" : ""}`}
+              onClick={() => setTableView("spark")}
+              title="View Base Spark Timing from loaded .terx overlaid with logged Knock Retard"
+            >
+              ⚡ Spark &amp; Knock
+            </button>
+          </div>
         </div>
         <div className="panel-controls">
           <div className="terx-dropdown-wrapper">
@@ -370,6 +389,7 @@ export function VeOptimizerPanel({
             "Ready to analyze next WOT pull or loaded Holley .dl datalog..."
           )}
         </div>
+        <WotPullChart scorecard={latest} comparison={matrix?.pull_comparison} />
       </div>
 
       <div className="optimizer-metrics-bar">
@@ -469,10 +489,18 @@ export function VeOptimizerPanel({
                     ? " ve-cell-live-bracket"
                     : "";
                   const selCls = isSelected ? " ve-cell-selected" : "";
+                  const sparkKnockCls =
+                    tableView === "spark"
+                      ? cell.knock_deg >= 1.5
+                        ? "ve-cell rich"
+                        : cell.spark_deg != null
+                        ? "ve-cell ok"
+                        : "ve-cell empty"
+                      : cellClass(cell);
                   return (
                     <td
                       key={`${cell.map_kpa}-${cell.rpm}`}
-                      className={`${cellClass(cell)}${liveCls}${selCls}`}
+                      className={`${sparkKnockCls}${liveCls}${selCls}`}
                       onMouseDown={(e) => {
                         if (e.button !== 0) return;
                         if (e.shiftKey && selAnchor) {
@@ -497,14 +525,29 @@ export function VeOptimizerPanel({
                         setSelEnd(null);
                         setSelectedCell(cell);
                       }}
-                      title={`${cell.map_kpa} kPa @ ${cell.rpm} RPM | Hits: ${cell.hits} | Trim: ${cell.correction_pct >= 0 ? "+" : ""}${cell.correction_pct.toFixed(1)}% (Drag or Shift+Click to select a group)`}
+                      title={`${cell.map_kpa} kPa @ ${cell.rpm} RPM | Hits: ${cell.hits} | Trim: ${cell.correction_pct >= 0 ? "+" : ""}${cell.correction_pct.toFixed(1)}%${cell.spark_deg != null ? ` | Spark: ${cell.spark_deg.toFixed(1)}°` : ""}${cell.knock_deg > 0 ? ` | Knock: -${cell.knock_deg.toFixed(1)}°` : ""} (Drag or Shift+Click to select a group)`}
                     >
-                      <div className="ve-val">{cell.recommended_ve.toFixed(1)}</div>
-                      {(cell.hits > 0 || cell.projected) && (
-                        <div className="ve-delta">
-                          {cell.correction_pct >= 0 ? "+" : ""}
-                          {cell.correction_pct.toFixed(1)}%{cell.projected ? "↗" : cell.limited ? "▲" : ""}
-                        </div>
+                      {tableView === "ve" ? (
+                        <>
+                          <div className="ve-val">{cell.recommended_ve.toFixed(1)}</div>
+                          {(cell.hits > 0 || cell.projected) && (
+                            <div className="ve-delta">
+                              {cell.correction_pct >= 0 ? "+" : ""}
+                              {cell.correction_pct.toFixed(1)}%{cell.projected ? "↗" : cell.limited ? "▲" : ""}
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <div className="ve-val">
+                            {cell.spark_deg != null ? `${cell.spark_deg.toFixed(1)}°` : "--"}
+                          </div>
+                          {cell.knock_deg > 0 && (
+                            <div className="ve-delta" style={{ color: "#ff4d6d" }}>
+                              -{cell.knock_deg.toFixed(1)}°K
+                            </div>
+                          )}
+                        </>
                       )}
                     </td>
                   );

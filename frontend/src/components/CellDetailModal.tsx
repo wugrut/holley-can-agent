@@ -68,7 +68,7 @@ export function CellDetailModal({ cell, onClose, onAskGemini }: CellDetailModalP
             <div className="modal-card">
               <span className="modal-card-label">FUEL RAIL DELTA</span>
               <span className="modal-card-val">
-                {cell.diff_fp_avg != null ? `${cell.diff_fp_avg.toFixed(1)} PSI` : "--"}
+                {cell.diff_fuel_psi != null ? `${cell.diff_fuel_psi.toFixed(1)} PSI` : "--"}
               </span>
             </div>
           </div>

@@ -74,6 +74,15 @@ def build_safety_alerts(card: Dict[str, Any]) -> List[Dict[str, str]]:
             f"INJECTOR DUTY: injectors reached {duty:.1f}% duty. Little headroom left for more boost.",
         )
 
+    bank_delta = float(card.get("max_bank_afr_delta", 0.0) or 0.0)
+    if boost >= 1.0 and bank_delta >= 0.5:
+        add(
+            "critical" if bank_delta >= 0.9 else "warning",
+            "bank_imbalance",
+            f"BANK IMBALANCE: Bank 1 vs Bank 2 wideband diverged by {bank_delta:.2f} AFR under boost. "
+            "Check for a weak injector, pre-turbo exhaust leak, or intake distribution skew.",
+        )
+
     alerts.sort(key=lambda a: -_ALERT_RANK[a["level"]])
     return alerts
 
@@ -179,6 +188,13 @@ class PostPullDetector:
         max_duty = max(s.get("injector_duty", 0.0) for s in samples)
         max_knock = max(s.get("knock_retard", 0.0) for s in samples)
         ethanol_pct = max((s.get("ethanol_pct", 0.0) for s in samples), default=0.0)
+        bank_deltas = [
+            abs(float(s["afr_left"]) - float(s["afr_right"]))
+            for s in samples
+            if 8.0 <= float(s.get("afr_left") or 0.0) <= 20.0
+            and 8.0 <= float(s.get("afr_right") or 0.0) <= 20.0
+        ]
+        max_bank_delta = max(bank_deltas, default=0.0)
 
         fp_evals = []
         for s in samples:
@@ -313,6 +329,7 @@ class PostPullDetector:
             "fuel_pressure_ok": fp_ok,
             "max_injector_duty_pct": round(max_duty, 1),
             "max_knock_retard_deg": round(max_knock, 1),
+            "max_bank_afr_delta": round(max_bank_delta, 2),
             "top_gear_4l80e": top_gear,
             "peak_mph": round(peak_mph, 1),
             "yank_3600_avg_slip_pct": round(avg_slip_pct, 1),
