@@ -99,7 +99,13 @@ def run_dashboard_server(
     # Native desktop window mode (pywebview)
     import webview
 
-    config = uvicorn.Config(app, host=host, port=port, log_level="info")
+    config = uvicorn.Config(
+        app,
+        host=host,
+        port=port,
+        log_level="info",
+        use_colors=False,
+    )
     server = uvicorn.Server(config)
     # Disable Uvicorn's own signal handlers since it runs on a worker thread
     server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
@@ -123,4 +129,4 @@ def run_dashboard_server(
     finally:
         logger.info("Desktop window closed; shutting down dashboard server...")
         server.should_exit = True
-        server_thread.join(timeout=5.0)
+        server_thread.join(timeout=4.0)

@@ -23,6 +23,13 @@ from typing import Dict, List, Optional
 
 import yaml
 
+# In --noconsole / GUI-subsystem PyInstaller builds, stdout/stderr are None;
+# redirect to os.devnull so print() and Uvicorn formatters never crash.
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
 # Force UTF-8 encoding on Windows console to prevent UnicodeEncodeError
 if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
     try:

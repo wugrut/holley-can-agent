@@ -72,6 +72,7 @@ def build():
         entry_script,
         "--name=Holley_EFI_Copilot",
         "--onefile",
+        "--noconsole",
         "--noconfirm",
         "--clean",
         f"--distpath={DIST_DIR}",
