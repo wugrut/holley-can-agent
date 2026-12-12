@@ -12,6 +12,15 @@ from fastapi import FastAPI, Query
 from fastapi.responses import HTMLResponse
 
 from ..protocol import CHANNEL_MAP
+from ..schemas import (
+    AlertsResponse,
+    AvailableChannelsResponse,
+    ChannelsCatalogResponse,
+    DiscoveryResponse,
+    HealthResponse,
+    HistoryResponse,
+    LiveTelemetryResponse,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +42,7 @@ def register(app: FastAPI, ctx) -> None:
             content="<h1>Holley CAN Agent</h1><p>Dashboard not found. Check static/index.html.</p>"
         )
 
-    @app.get("/api/live")
+    @app.get("/api/live", response_model=LiveTelemetryResponse)
     async def get_live_data():
         """Current snapshot of all decoded channels."""
         return {
@@ -51,7 +60,7 @@ def register(app: FastAPI, ctx) -> None:
         snapshot = listener.get_live_snapshot().get(channel, {})
         return {"channel": channel, **snapshot}
 
-    @app.get("/api/history")
+    @app.get("/api/history", response_model=HistoryResponse)
     async def get_history(
         channel: str = Query(..., description="Channel name"),
         start: Optional[float] = Query(None, description="Start time (UNIX epoch)"),
@@ -75,7 +84,7 @@ def register(app: FastAPI, ctx) -> None:
             "data": data,
         }
 
-    @app.get("/api/alerts")
+    @app.get("/api/alerts", response_model=AlertsResponse)
     async def get_alerts(
         active_only: bool = Query(False),
         limit: int = Query(50, le=500),
@@ -89,7 +98,7 @@ def register(app: FastAPI, ctx) -> None:
             "recent": recent,
         }
 
-    @app.get("/api/discovery")
+    @app.get("/api/discovery", response_model=DiscoveryResponse)
     async def get_discovery():
         """List all discovered CAN IDs and their mappings."""
         return {
@@ -97,7 +106,7 @@ def register(app: FastAPI, ctx) -> None:
             "ecu_serial": listener.ecu_serial,
         }
 
-    @app.get("/api/health")
+    @app.get("/api/health", response_model=HealthResponse)
     async def get_health():
         """System health: CAN bus status, error rate, buffer depth, DB stats."""
         db_stats = await storage.get_db_stats()
@@ -107,7 +116,7 @@ def register(app: FastAPI, ctx) -> None:
             "timestamp": time.time(),
         }
 
-    @app.get("/api/history/channels")
+    @app.get("/api/history/channels", response_model=AvailableChannelsResponse)
     async def get_available_channels():
         """List all channels that have historical data."""
         snapshot = listener.get_live_snapshot()
@@ -118,7 +127,7 @@ def register(app: FastAPI, ctx) -> None:
             ]
         }
 
-    @app.get("/api/channels/catalog")
+    @app.get("/api/channels/catalog", response_model=ChannelsCatalogResponse)
     async def get_channels_catalog():
         """Returns all 86 reverse-engineered Holley CAN channels with categories and units."""
         channels = []

@@ -30,11 +30,13 @@ class AutoHandoffWatcher:
         ve_optimizer: VETableOptimizer,
         pull_detector: PostPullDetector,
         on_event_callback: Optional[Callable[[Dict[str, Any]], Coroutine]] = None,
+        preload_latest: bool = False,
     ):
         self.listener = listener
         self.ve_optimizer = ve_optimizer
         self.pull_detector = pull_detector
         self.on_event_callback = on_event_callback
+        self.preload_latest = preload_latest
         self._running = False
         self._task: Optional[asyncio.Task] = None
         self._seen_mtimes: Dict[str, float] = {}
@@ -54,7 +56,7 @@ class AutoHandoffWatcher:
         for tune in files.get("tunes", []):
             self._seen_mtimes[tune["path"]] = tune["modified"]
 
-        if files.get("datalogs") and self.ve_optimizer.total_samples_ingested == 0:
+        if self.preload_latest and files.get("datalogs") and self.ve_optimizer.total_samples_ingested == 0:
             latest = files["datalogs"][0]
             try:
                 self._ingest_file(latest["path"])

@@ -267,6 +267,7 @@ def create_app(
         ve_optimizer=ve_optimizer,
         pull_detector=pull_detector,
         on_event_callback=_on_auto_event,
+        preload_latest=bool(paths_cfg.get("preload_latest_datalog", False)),
     )
     _last_opt_sample_ts = 0.0
 

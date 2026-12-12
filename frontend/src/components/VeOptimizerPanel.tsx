@@ -1,0 +1,342 @@
+import { useRef, useState } from "react";
+import type { TerxCalibrationSummary, TuneRevision, VeCell, VeMatrixPayload } from "../types/api";
+import { CellDetailModal } from "./CellDetailModal";
+
+interface VeOptimizerPanelProps {
+  matrix: VeMatrixPayload | null;
+  includeLearn: boolean;
+  terxList: TerxCalibrationSummary[];
+  revisions: TuneRevision[];
+  onToggleIncludeLearn: (checked: boolean) => void;
+  onResetOptimizer: () => void;
+  onLoadTerx: (path: string) => void;
+  onUploadTerx: (file: File) => void;
+  onExportTerx: () => Promise<void>;
+  onRevertRevision: (id: string) => void;
+  onAskGemini: (prompt: string) => void;
+}
+
+function cellClass(cell: VeCell): string {
+  if (cell.hits === 0) return "ve-cell empty";
+  if (cell.confidence === "low") return "ve-cell low";
+  if (cell.correction_pct > 1.0) return "ve-cell lean";
+  if (cell.correction_pct < -1.0) return "ve-cell rich";
+  return "ve-cell ok";
+}
+
+export function VeOptimizerPanel({
+  matrix,
+  includeLearn,
+  terxList,
+  revisions,
+  onToggleIncludeLearn,
+  onResetOptimizer,
+  onLoadTerx,
+  onUploadTerx,
+  onExportTerx,
+  onRevertRevision,
+  onAskGemini,
+}: VeOptimizerPanelProps) {
+  const [terxOpen, setTerxOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [selectedCell, setSelectedCell] = useState<VeCell | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const terxInputRef = useRef<HTMLInputElement | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(null), 2500);
+  };
+
+  const copyText = async (text: string, label: string) => {
+    await navigator.clipboard.writeText(text);
+    showToast(`Copied ${label} to clipboard`);
+  };
+
+  const leanCount =
+    matrix?.rows.reduce(
+      (acc, row) => acc + row.cells.filter((c) => c.hits > 0 && c.correction_pct > 1.0).length,
+      0
+    ) ?? 0;
+  const richCount =
+    matrix?.rows.reduce(
+      (acc, row) => acc + row.cells.filter((c) => c.hits > 0 && c.correction_pct < -1.0).length,
+      0
+    ) ?? 0;
+
+  const latest = matrix?.latest_scorecard;
+  const activeTuneName = matrix?.loaded_terx_path
+    ? matrix.loaded_terx_path.split(/[\\/]/).pop()
+    : "Default Turbo LS";
+
+  return (
+    <section className="panel optimizer-panel">
+      <div className="panel-header">
+        <div className="panel-title-group">
+          <span className="panel-icon">🎯</span>
+          <h2>16×16 FUEL VE OPTIMIZER</h2>
+        </div>
+        <div className="panel-controls">
+          <div className="terx-dropdown-wrapper">
+            <button
+              type="button"
+              className="header-btn secondary-btn"
+              onClick={() => setTerxOpen((v) => !v)}
+            >
+              <span>📁</span> <span>Tune: {activeTuneName}</span>
+            </button>
+            {terxOpen && (
+              <div className="history-dropdown">
+                <div className="history-dropdown-header">
+                  <strong>HOLLEY .TERX CALIBRATIONS</strong>
+                  <span className="history-hint">Select to load base VE</span>
+                </div>
+                <div className="history-list">
+                  {terxList.length === 0 ? (
+                    <div className="history-item">No .terx files discovered on disk</div>
+                  ) : (
+                    terxList.map((cal) => (
+                      <button
+                        key={cal.path}
+                        type="button"
+                        className="history-item"
+                        onClick={() => {
+                          onLoadTerx(cal.path);
+                          setTerxOpen(false);
+                        }}
+                      >
+                        <strong>{cal.filename}</strong>
+                        <span>{cal.checksum_verified ? `CRC ${cal.crc}` : "Unverified"}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
+                <div style={{ padding: 8, borderTop: "1px solid var(--border-color)" }}>
+                  <input
+                    ref={terxInputRef}
+                    type="file"
+                    accept=".terx"
+                    style={{ display: "none" }}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) {
+                        onUploadTerx(f);
+                        setTerxOpen(false);
+                      }
+                      e.target.value = "";
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="header-btn secondary-btn"
+                    style={{ width: "100%" }}
+                    onClick={() => terxInputRef.current?.click()}
+                  >
+                    ⬆️ Upload .terx From Laptop
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="history-dropdown-wrapper">
+            <button
+              type="button"
+              className="header-btn secondary-btn"
+              onClick={() => setHistoryOpen((v) => !v)}
+            >
+              <span>⏱️</span> <span>Revisions ({revisions.length})</span>
+            </button>
+            {historyOpen && (
+              <div className="history-dropdown">
+                <div className="history-dropdown-header">
+                  <strong>SESSION REVISIONS</strong>
+                  <span className="history-hint">Click to restore</span>
+                </div>
+                <div className="history-list">
+                  {revisions.length === 0 ? (
+                    <div className="history-item">No revisions yet</div>
+                  ) : (
+                    revisions.map((rev) => (
+                      <button
+                        key={rev.id}
+                        type="button"
+                        className="history-item"
+                        onClick={() => {
+                          onRevertRevision(rev.id);
+                          setHistoryOpen(false);
+                        }}
+                      >
+                        <strong>{rev.label || rev.source || rev.id}</strong>
+                        <span>{rev.cells_touched ?? 0} cells</span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <label className="toggle-control">
+            <input
+              type="checkbox"
+              checked={includeLearn}
+              onChange={(e) => onToggleIncludeLearn(e.target.checked)}
+            />
+            <span>Fold Fuel Learn %</span>
+          </label>
+          <button
+            type="button"
+            className="header-btn icon-btn"
+            onClick={onResetOptimizer}
+            title="Reset accumulator cells"
+          >
+            <span>🗑️</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="scorecard-box">
+        <div className="scorecard-header">
+          <span className="scorecard-flag">🏁</span>
+          <strong>CO-DRIVER POST-PULL VERDICT</strong>
+          <span className="badge">{latest ? latest.verdict || "Analyzed" : "Waiting for Pull"}</span>
+        </div>
+        <div className="scorecard-details">
+          {latest ? (
+            <>
+              Peak <strong>{(latest.peak_boost_psig ?? 0).toFixed(1)} PSI</strong> @{" "}
+              <strong>{Math.round(latest.peak_rpm ?? 0)} RPM</strong> • AFR{" "}
+              <strong>{(latest.avg_afr ?? 0).toFixed(2)}</strong> vs Target{" "}
+              <strong>{(latest.target_afr ?? 0).toFixed(2)}</strong> • Min Rail Delta{" "}
+              <strong>{(latest.min_differential_fuel_psi ?? 0).toFixed(1)} PSI</strong> • Max IDC{" "}
+              <strong>{(latest.max_injector_duty_pct ?? 0).toFixed(1)}%</strong>
+            </>
+          ) : (
+            "Ready to analyze next WOT pull or loaded Holley .dl datalog..."
+          )}
+        </div>
+      </div>
+
+      <div className="optimizer-metrics-bar">
+        <div className="metric-item">
+          <span className="metric-label">STEADY-STATE SAMPLES</span>
+          <span className="metric-val">{matrix?.total_samples ?? 0}</span>
+        </div>
+        <div className="metric-item">
+          <span className="metric-label">CELLS POPULATED</span>
+          <span className="metric-val">{matrix?.cells_populated ?? 0} / 256</span>
+        </div>
+        <div className="metric-item">
+          <span className="metric-label">LEAN CELLS (ADD)</span>
+          <span className="metric-val green">{leanCount}</span>
+        </div>
+        <div className="metric-item">
+          <span className="metric-label">RICH CELLS (TRIM)</span>
+          <span className="metric-val orange">{richCount}</span>
+        </div>
+        <div className="metric-item">
+          <span className="metric-label">LOW-CONF (HELD)</span>
+          <span className="metric-val">{matrix?.low_confidence_cells ?? 0}</span>
+        </div>
+        <div className="metric-item">
+          <span className="metric-label">LAST SOURCE</span>
+          <span className="metric-val">{matrix?.last_source || "None"}</span>
+        </div>
+      </div>
+
+      <div className="ve-table-wrapper">
+        <table className="ve-table">
+          <thead>
+            <tr>
+              <th>MAP \ RPM</th>
+              {(matrix?.rpm_axis || []).map((rpm) => (
+                <th key={rpm}>{rpm}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {(matrix?.rows || []).map((row) => (
+              <tr key={row.map_kpa}>
+                <th>
+                  {row.map_kpa}
+                  {row.boost_psig > 0 ? ` (${row.boost_psig}p)` : ""}
+                </th>
+                {row.cells.map((cell) => (
+                  <td
+                    key={`${cell.map_kpa}-${cell.rpm}`}
+                    className={cellClass(cell)}
+                    onClick={() => setSelectedCell(cell)}
+                    title={`${cell.map_kpa} kPa @ ${cell.rpm} RPM | Hits: ${cell.hits} | Trim: ${cell.correction_pct >= 0 ? "+" : ""}${cell.correction_pct.toFixed(1)}%`}
+                  >
+                    <div className="ve-val">{cell.recommended_ve.toFixed(1)}</div>
+                    {cell.hits > 0 && (
+                      <div className="ve-delta">
+                        {cell.correction_pct >= 0 ? "+" : ""}
+                        {cell.correction_pct.toFixed(1)}%{cell.limited ? "▲" : ""}
+                      </div>
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="ve-legend">
+        <span><i className="lg lean" /> lean (add fuel)</span>
+        <span><i className="lg rich" /> rich (remove fuel)</span>
+        <span><i className="lg ok" /> within target</span>
+        <span><i className="lg low" /> too few samples</span>
+        <span className="lg-note">▲ = capped at {matrix?.max_step_pct ?? 5}% per pass</span>
+        {toast && <span style={{ marginLeft: "auto", color: "#00e676" }}>{toast}</span>}
+      </div>
+
+      <div className="ve-action-bar">
+        <div className="action-buttons">
+          <button
+            type="button"
+            className="header-btn cta-btn"
+            style={{ background: "#00d084", color: "#0b0f14", fontWeight: 700 }}
+            onClick={async () => {
+              await onExportTerx();
+              showToast("Exported new versioned .terx tune");
+            }}
+          >
+            💾 Save Directly to .terx Tune
+          </button>
+          <button
+            type="button"
+            className="header-btn secondary-btn"
+            disabled={!matrix?.holley_tsv_ve}
+            onClick={() => matrix && copyText(matrix.holley_tsv_ve, "16×16 Base VE (Ctrl+V)")}
+          >
+            📋 Copy 16×16 Base VE (Ctrl+V)
+          </button>
+          <button
+            type="button"
+            className="header-btn secondary-btn"
+            disabled={!matrix?.holley_tsv_correction_pct}
+            onClick={() => matrix && copyText(matrix.holley_tsv_correction_pct, "% Trims")}
+          >
+            📋 Copy % Trims
+          </button>
+        </div>
+        <div className="ve-safety-notice">
+          <span className="shield">🛡️</span>
+          <span>
+            Transients (|dTPS/dt| &gt; 25%/s) and cold ECT &lt; 160°F filtered out. 58 PSI Base +
+            1:1 Boost-Ref Protected.
+          </span>
+        </div>
+      </div>
+
+      <CellDetailModal
+        cell={selectedCell}
+        onClose={() => setSelectedCell(null)}
+        onAskGemini={onAskGemini}
+      />
+    </section>
+  );
+}

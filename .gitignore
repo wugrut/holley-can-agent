@@ -49,3 +49,7 @@ htmlcov/
 
 # Config overrides (keep the template, ignore local tweaks)
 config.local.yaml
+
+# Frontend dependencies
+node_modules/
+frontend/dist/

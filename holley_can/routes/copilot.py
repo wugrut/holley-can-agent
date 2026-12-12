@@ -9,6 +9,16 @@ import logging
 from fastapi import FastAPI, HTTPException
 
 from ..gemini_agent import GENAI_AVAILABLE
+from ..schemas import (
+    CopilotAskRequest,
+    CopilotResetChatResponse,
+    CopilotSetKeyRequest,
+    CopilotSetKeyResponse,
+    CopilotSetModelRequest,
+    CopilotSetModelResponse,
+    CopilotStatusResponse,
+    CopilotSuggestionsResponse,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -21,31 +31,29 @@ def register(app: FastAPI, ctx) -> None:
     # ── AI Copilot ("Ask Your Engine" powered by Gemini 2.5) ─────────────
 
     @app.post("/api/copilot/ask")
-    async def copilot_ask(payload: dict):
+    async def copilot_ask(payload: CopilotAskRequest):
         """Processes conversational queries using Gemini 2.5 with grounded EFI tools."""
-        question = payload.get("question", "").strip()
+        question = payload.question.strip()
         if not question:
             return {"error": "Question cannot be empty."}
 
-        api_key = payload.get("api_key")
-        if api_key:
-            gemini_agent.set_api_key(api_key)
+        if payload.api_key:
+            gemini_agent.set_api_key(payload.api_key)
 
         snapshot = listener.get_live_snapshot()
         active_alerts = alert_engine.get_active_alerts() if alert_engine else []
-        datalog_path = payload.get("datalog_path")
 
         return await gemini_agent.ask(
             question=question,
             live_snapshot=snapshot,
             active_alerts=active_alerts,
-            datalog_path=datalog_path,
+            datalog_path=payload.datalog_path,
         )
 
-    @app.post("/api/copilot/set_key")
-    async def copilot_set_key(payload: dict):
+    @app.post("/api/copilot/set_key", response_model=CopilotSetKeyResponse)
+    async def copilot_set_key(payload: CopilotSetKeyRequest):
         """Dynamically sets or updates the Gemini API key."""
-        api_key = payload.get("api_key", "").strip()
+        api_key = payload.api_key.strip()
         success = gemini_agent.set_api_key(api_key)
         return {
             "status": "success" if success else "error",
@@ -53,10 +61,10 @@ def register(app: FastAPI, ctx) -> None:
             "model": gemini_agent.model_name,
         }
 
-    @app.post("/api/copilot/set_model")
-    async def copilot_set_model(payload: dict):
+    @app.post("/api/copilot/set_model", response_model=CopilotSetModelResponse)
+    async def copilot_set_model(payload: CopilotSetModelRequest):
         """Dynamically updates the active Gemini model (e.g. gemini-2.5-flash, gemini-2.5-pro)."""
-        model = str((payload or {}).get("model", "")).strip()
+        model = payload.model.strip()
         if not model:
             raise HTTPException(status_code=400, detail="Missing model name.")
         updated = gemini_agent.set_model(model)
@@ -66,7 +74,7 @@ def register(app: FastAPI, ctx) -> None:
             "gemini_active": gemini_agent.is_gemini_active,
         }
 
-    @app.post("/api/copilot/reset_chat")
+    @app.post("/api/copilot/reset_chat", response_model=CopilotResetChatResponse)
     async def copilot_reset_chat():
         """Clears multi-turn Gemini conversation history."""
         cleared = gemini_agent.clear_history()
@@ -76,7 +84,7 @@ def register(app: FastAPI, ctx) -> None:
             "history_turns": gemini_agent.history_length // 2,
         }
 
-    @app.get("/api/copilot/status")
+    @app.get("/api/copilot/status", response_model=CopilotStatusResponse)
     async def copilot_status():
         """Returns current Gemini AI status, model, and conversation state."""
         return {
@@ -88,7 +96,7 @@ def register(app: FastAPI, ctx) -> None:
             "vehicle": gemini_agent.vehicle_spec.get("vehicle"),
         }
 
-    @app.get("/api/copilot/suggestions")
+    @app.get("/api/copilot/suggestions", response_model=CopilotSuggestionsResponse)
     async def copilot_suggestions():
         """Returns recommended questions for quick chip prompts."""
         return {

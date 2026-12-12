@@ -1,0 +1,213 @@
+export interface CircuitFault {
+  healthy: boolean;
+  code?: number;
+  label?: string;
+  severity?: string;
+}
+
+export interface LiveChannel {
+  name: string;
+  label: string;
+  unit: string;
+  value: number;
+  value_b?: number;
+  circuit_fault?: CircuitFault;
+  timestamp: number;
+  age_ms?: number;
+}
+
+export interface ChannelCatalogEntry {
+  index: number;
+  name: string;
+  label: string;
+  unit: string;
+  category: string;
+  min_val: number | null;
+  max_val: number | null;
+  value_b_name: string | null;
+  value_b_label: string | null;
+}
+
+export interface ChannelsCatalogResponse {
+  total: number;
+  channels: ChannelCatalogEntry[];
+}
+
+export interface CopilotStatusResponse {
+  gemini_active: boolean;
+  model: string;
+  genai_installed: boolean;
+  has_api_key: boolean;
+  history_turns: number;
+  vehicle: string | null;
+}
+
+export interface CopilotAskResponse {
+  answer?: string;
+  error?: string;
+  engine?: string;
+  model?: string;
+  tools_used?: string[];
+}
+
+export interface SafetyAlert {
+  level: "info" | "warning" | "critical";
+  category?: string;
+  message: string;
+}
+
+export interface PullScorecard {
+  verdict?: string;
+  summary?: string;
+  peak_boost_psig?: number;
+  peak_rpm?: number;
+  avg_afr?: number;
+  target_afr?: number;
+  afr_error?: number;
+  min_fuel_pressure_psi?: number;
+  min_differential_fuel_psi?: number;
+  max_injector_duty_pct?: number;
+  max_knock_retard_deg?: number;
+  safety_level?: "info" | "warning" | "critical";
+  safety_alerts?: SafetyAlert[];
+  trace?: Array<{
+    t?: number;
+    rpm?: number;
+    boost_psig?: number;
+    afr?: number;
+    target_afr?: number;
+    diff_fp?: number;
+  }>;
+}
+
+export interface VeCell {
+  rpm: number;
+  map_kpa: number;
+  hits: number;
+  base_ve: number;
+  recommended_ve: number;
+  correction_pct: number;
+  raw_correction_pct: number;
+  confidence: "none" | "low" | "medium" | "high" | string;
+  limited: boolean;
+  cl_comp_pct: number;
+  learn_pct: number;
+  afr_avg: number | null;
+  target_afr: number | null;
+  fp_warning: boolean;
+  diff_fp_avg?: number | null;
+  knock_deg: number;
+}
+
+export interface VeMatrixRow {
+  map_kpa: number;
+  boost_psig: number;
+  cells: VeCell[];
+}
+
+export interface TuneRevision {
+  id: string;
+  timestamp?: number;
+  label?: string;
+  source?: string;
+  cells_touched?: number;
+}
+
+export interface VeMatrixPayload {
+  platform: string;
+  engine: string;
+  fuel_unit: "afr" | "lambda";
+  source: string | null;
+  last_source: string | null;
+  max_step_pct: number;
+  min_hits: number;
+  low_confidence_cells: number;
+  limited_cells: number;
+  cells_populated: number;
+  cells_touched: number;
+  cells_needing_change: number;
+  total_samples: number;
+  filtered_samples: number;
+  include_learn: boolean;
+  learn_action_notice: string;
+  rpm_axis: number[];
+  map_axis_desc: number[];
+  loaded_terx_path: string | null;
+  loaded_terx_comment: string | null;
+  rows: VeMatrixRow[];
+  holley_tsv_ve: string;
+  holley_tsv_correction_pct: string;
+  scorecards?: PullScorecard[];
+  latest_scorecard?: PullScorecard | null;
+  safety_alerts?: SafetyAlert[];
+  safety_level?: "info" | "warning" | "critical";
+  handoff_mode?: string;
+  last_auto_ingested_log?: string | null;
+  tune_history?: TuneRevision[];
+}
+
+export interface TerxCalibrationSummary {
+  path: string;
+  filename: string;
+  filesize_bytes: number;
+  mtime: number;
+  checksum_verified: boolean;
+  crc?: string;
+  tune_comment?: string;
+  wizard_version?: string;
+  error?: string;
+}
+
+export interface TerxDiscoverResponse {
+  status: string;
+  count: number;
+  calibrations: TerxCalibrationSummary[];
+  active_tune: string | null;
+}
+
+export type GaugeStyle = "dial" | "bar" | "stat" | "chart";
+export type GaugeSize = "normal" | "wide" | "large";
+
+export interface GaugeConfig {
+  id: string;
+  channel: string;
+  label: string;
+  unit: string;
+  type: GaugeStyle;
+  size: GaugeSize;
+  min: number;
+  max: number;
+  warn?: number | null;
+  danger?: number | null;
+  target?: number | null;
+}
+
+export type PresetKey = "drag" | "street" | "dyno" | "diagnostics" | "custom";
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  author: string;
+  time: string;
+  content: string;
+  engine?: string;
+}
+
+export interface WsAutoPullEvent {
+  type: "auto_pull_analyzed";
+  log_name: string;
+  scorecard?: PullScorecard | null;
+  safety_alerts?: SafetyAlert[];
+  safety_level?: "info" | "warning" | "critical";
+  gemini_answer?: string | null;
+  matrix?: VeMatrixPayload;
+  timestamp: number;
+}
+
+export interface WsAutoTuneEvent {
+  type: "auto_tune_detected";
+  tune_name: string;
+  path?: string;
+  gemini_answer?: string | null;
+  timestamp: number;
+}

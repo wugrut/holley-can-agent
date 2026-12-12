@@ -1,0 +1,96 @@
+import { useEffect, useRef, useState } from "react";
+import type { LiveChannel, WsAutoPullEvent, WsAutoTuneEvent } from "../types/api";
+
+interface TelemetrySocketOptions {
+  onAutoPull?: (event: WsAutoPullEvent) => void;
+  onAutoTune?: (event: WsAutoTuneEvent) => void;
+}
+
+const MAX_SPARKLINE_POINTS = 60;
+
+export function useTelemetrySocket(options: TelemetrySocketOptions = {}) {
+  const [channels, setChannels] = useState<Record<string, LiveChannel>>({});
+  const [connected, setConnected] = useState(false);
+  const [fps, setFps] = useState(0);
+  const historyRef = useRef<Record<string, number[]>>({});
+  const frameCountRef = useRef(0);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+
+  useEffect(() => {
+    const fpsTimer = window.setInterval(() => {
+      setFps(frameCountRef.current);
+      frameCountRef.current = 0;
+    }, 1000);
+
+    let ws: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let disposed = false;
+
+    const connect = () => {
+      if (disposed) return;
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+
+      ws.onopen = () => {
+        if (!disposed) setConnected(true);
+      };
+
+      ws.onclose = () => {
+        if (!disposed) {
+          setConnected(false);
+          reconnectTimer = window.setTimeout(connect, 2000);
+        }
+      };
+
+      ws.onerror = () => {
+        ws?.close();
+      };
+
+      ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data);
+          if (msg.type === "init" || msg.type === "update" || msg.type === "snapshot") {
+            const incoming = (msg.channels || {}) as Record<string, LiveChannel>;
+            const keys = Object.keys(incoming);
+            if (keys.length > 0) {
+              frameCountRef.current += keys.length;
+              for (const key of keys) {
+                const val = incoming[key]?.value;
+                if (typeof val === "number" && Number.isFinite(val)) {
+                  const arr = historyRef.current[key] || [];
+                  arr.push(val);
+                  if (arr.length > MAX_SPARKLINE_POINTS) arr.shift();
+                  historyRef.current[key] = arr;
+                }
+              }
+              setChannels((prev) => ({ ...prev, ...incoming }));
+            }
+          } else if (msg.type === "auto_pull_analyzed") {
+            optionsRef.current.onAutoPull?.(msg as WsAutoPullEvent);
+          } else if (msg.type === "auto_tune_detected") {
+            optionsRef.current.onAutoTune?.(msg as WsAutoTuneEvent);
+          }
+        } catch {
+          // Ignore malformed frames
+        }
+      };
+    };
+
+    connect();
+
+    return () => {
+      disposed = true;
+      window.clearInterval(fpsTimer);
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      ws?.close();
+    };
+  }, []);
+
+  return {
+    channels,
+    connected,
+    fps,
+    historyRef,
+  };
+}

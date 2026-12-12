@@ -51,6 +51,8 @@ def build():
         except Exception:
             pass
     for pycache_dir in BASE_DIR.rglob("__pycache__"):
+        if ".venv" in pycache_dir.parts or "node_modules" in pycache_dir.parts:
+            continue
         try:
             shutil.rmtree(pycache_dir, ignore_errors=True)
         except Exception:
@@ -80,7 +82,11 @@ def build():
         f"--add-data={csv_data}",
         f"--add-data={config_data}",
         # CAN Backends & Datalog Parser & Tune Optimizer & Gemini
+        "--hidden-import=app.hardware.factory",
         "--hidden-import=app.hardware.holley_usbcan",
+        "--hidden-import=holley_can.bootstrap",
+        "--hidden-import=holley_can.desktop",
+        "--hidden-import=holley_can.schemas",
         "--hidden-import=holley_can.dl_parser",
         "--hidden-import=holley_can.tune_optimizer",
         "--hidden-import=holley_can.gemini_agent",
@@ -91,6 +97,12 @@ def build():
         "--hidden-import=can.interfaces.virtual",
         "--hidden-import=serial",
         "--hidden-import=serial.tools.list_ports",
+        # Native Desktop Window (pywebview / Edge WebView2)
+        "--collect-all=webview",
+        "--hidden-import=webview",
+        "--hidden-import=webview.platforms.edgechromium",
+        "--hidden-import=pythonnet",
+        "--hidden-import=clr_loader",
         # FastAPI & Uvicorn & Multipart
         "--hidden-import=uvicorn",
         "--hidden-import=uvicorn.logging",
@@ -127,6 +139,9 @@ def build():
         if gdrive_dir.exists():
             shutil.copy2(single_exe, gdrive_dir / "Holley_EFI_Copilot.exe")
             shutil.copy2(single_exe, gdrive_dir / "efi_copilot.exe")
+            laptop_dir = gdrive_dir / "Holley_EFI_Copilot_Laptop"
+            if laptop_dir.exists():
+                shutil.copy2(single_exe, laptop_dir / "Holley_EFI_Copilot.exe")
             print(f"   [OK] Synced single executable to Google Drive: {gdrive_dir}")
         exe_size_mb = single_exe.stat().st_size / (1024 * 1024)
         print(f"   [OK] Standalone Single Executable: {single_exe.name} ({exe_size_mb:.1f} MB)")

@@ -12,6 +12,14 @@ from typing import Any, Optional
 
 from fastapi import FastAPI
 
+from ..schemas import (
+    HardwareAdaptersResponse,
+    HardwareDiagnosticsLogResponse,
+    HardwareReconnectRequest,
+    HardwareReconnectResponse,
+    HardwareStatusResponse,
+)
+
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +29,7 @@ def register(app: FastAPI, ctx) -> None:
 
     # ── Hardware Diagnostics & Transceiver API ──────────────────────────
 
-    @app.get("/api/hardware/status")
+    @app.get("/api/hardware/status", response_model=HardwareStatusResponse)
     async def get_hardware_status():
         """Returns live hardware transceiver state, error frames, and discovery status."""
         lock_info = {"locked": False, "processes": []}
@@ -40,7 +48,7 @@ def register(app: FastAPI, ctx) -> None:
             "stats": listener.stats,
         }
 
-    @app.get("/api/hardware/diagnostics_log")
+    @app.get("/api/hardware/diagnostics_log", response_model=HardwareDiagnosticsLogResponse)
     async def get_hardware_diagnostics_log():
         """Returns a formatted connection diagnostic report + recent log lines for troubleshooting."""
         lock_info: dict[str, Any] = {"locked": False, "processes": []}
@@ -86,7 +94,7 @@ def register(app: FastAPI, ctx) -> None:
             "text_report": "\n".join(report_lines),
         }
 
-    @app.get("/api/hardware/adapters")
+    @app.get("/api/hardware/adapters", response_model=HardwareAdaptersResponse)
     async def get_hardware_adapters():
         """Scans the host system for physical and virtual CAN hardware interfaces."""
         try:
@@ -103,15 +111,15 @@ def register(app: FastAPI, ctx) -> None:
             "adapters": detected,
         }
 
-    @app.post("/api/hardware/reconnect")
-    async def reconnect_hardware(payload: Optional[dict] = None):
+    @app.post("/api/hardware/reconnect", response_model=HardwareReconnectResponse)
+    async def reconnect_hardware(payload: Optional[HardwareReconnectRequest] = None):
         """Probes, restarts, or dynamically switches the CAN hardware listener."""
         try:
             target_iface = None
             target_chan = None
-            if payload and isinstance(payload, dict):
-                target_iface = payload.get("adapter_type") or payload.get("interface")
-                target_chan = payload.get("channel")
+            if payload is not None:
+                target_iface = payload.adapter_type or payload.interface
+                target_chan = payload.channel
 
             # Fallback auto-selection: on Windows, if interface is socketcan or empty, switch to holley
             if not target_iface:
@@ -124,7 +132,8 @@ def register(app: FastAPI, ctx) -> None:
                     target_chan = getattr(listener, "channel", "HOLLEY_USBCAN_0" if sys.platform == "win32" else "can0")
 
             if not target_chan:
-                target_chan = "HOLLEY_USBCAN_0" if target_iface in ("holley", "holley_usbcan") else "can0"
+                from app.hardware.factory import default_channel_for_interface
+                target_chan = default_channel_for_interface(target_iface)
 
             if hasattr(listener, "switch_interface"):
                 await listener.switch_interface(target_iface, target_chan, getattr(listener, "bitrate", 1_000_000))

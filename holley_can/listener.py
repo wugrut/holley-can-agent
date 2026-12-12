@@ -201,22 +201,20 @@ class CANListener:
             self.channel, self.interface, self.bitrate,
         )
 
-        if self.interface in ("holley", "holley_usbcan"):
-            from app.hardware.holley_usbcan import HolleyUsbCanAdapter
-            self._holley_adapter = HolleyUsbCanAdapter(bitrate=self.bitrate, channel=self.channel)
-            success = await self._holley_adapter.connect()
-            if not success:
-                err = self._holley_adapter.get_status().error_message or "Failed to connect to Holley USB cable"
-                logger.error("Failed to connect Holley adapter: %s", err)
-                raise RuntimeError(err)
-        elif self.interface in ("simulator", "virtual"):
-            from app.hardware.simulator import SimulationScenario, VirtualSimulatorAdapter
-            scenario_str = self.channel if self.channel in [s.value for s in SimulationScenario] else "multi_cycle"
-            self._holley_adapter = VirtualSimulatorAdapter(
-                scenario=SimulationScenario(scenario_str),
+        if self.interface in ("holley", "holley_usbcan", "simulator", "virtual"):
+            from app.hardware.factory import create_hardware_adapter
+
+            self._holley_adapter = create_hardware_adapter(
+                interface=self.interface,
+                channel=self.channel,
+                bitrate=self.bitrate,
                 broadcast_hz=20.0,
             )
-            await self._holley_adapter.connect()
+            success = await self._holley_adapter.connect()
+            if not success:
+                err = self._holley_adapter.get_status().error_message or f"Failed to connect to {self.interface}"
+                logger.error("Failed to connect %s adapter: %s", self.interface, err)
+                raise RuntimeError(err)
         else:
             try:
                 self._bus = can.Bus(

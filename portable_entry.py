@@ -17,7 +17,6 @@ import logging
 import os
 import sys
 import time
-import webbrowser
 from collections import defaultdict
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -159,7 +158,7 @@ async def run_preflight(
     """
     from app.can.frame import RawCANFrame
     from app.hardware.detection import discover_available_adapters
-    from app.hardware.usb_can import UsbCanAdapter
+    from app.hardware.factory import create_hardware_adapter
     from app.protocol.hefi import (
         HefiProtocolDecoder,
         extract_announcement_info,
@@ -185,11 +184,7 @@ async def run_preflight(
     print(f"\n[2/3] Connecting to Target Interface: {interface} on {channel} at {bitrate:,} bps...")
     print("       (Operating in Passive Listen-Only Mode — zero write transmissions)")
 
-    if interface in ("holley", "holley_usbcan"):
-        from app.hardware.holley_usbcan import HolleyUsbCanAdapter
-        adapter = HolleyUsbCanAdapter(channel=channel, bitrate=bitrate)
-    else:
-        adapter = UsbCanAdapter(interface=interface, channel=channel, bitrate=bitrate)
+    adapter = create_hardware_adapter(interface=interface, channel=channel, bitrate=bitrate)
 
     connected = await adapter.connect()
     if not connected:
@@ -354,8 +349,7 @@ async def run_copilot_session(
     from app.baseline.engine import BaselineEngine
     from app.diagnostics.engine import DiagnosticEngine
     from app.events.detector import EventDetector
-    from app.hardware.simulator import SimulationScenario, VirtualSimulatorAdapter
-    from app.hardware.usb_can import UsbCanAdapter
+    from app.hardware.factory import create_hardware_adapter
     from app.protocol.hefi import HefiProtocolDecoder
     from app.reports.generator import ReportGenerator
     from app.sessions.manager import SessionManager
@@ -363,7 +357,6 @@ async def run_copilot_session(
     from app.storage.database import Database
     from app.storage.repository import TelemetryRepository
     from app.telemetry.sample import NormalizedTelemetrySample
-    from app.vehicle.history import ModificationTimeline
     from app.vehicle.profile import VehicleProfile
 
     # Ensure output directories exist
@@ -380,7 +373,6 @@ async def run_copilot_session(
     session_mgr = SessionManager(repo, buffer_size=25)
 
     profile = VehicleProfile(name=vehicle_name, engine_name=engine_spec)
-    timeline = ModificationTimeline(profile.vehicle_id)
 
     decoder = HefiProtocolDecoder()
     baseline_engine = BaselineEngine(profile.vehicle_id)
@@ -389,21 +381,14 @@ async def run_copilot_session(
     report_gen = ReportGenerator(profile)
 
     # Initialize Hardware / Transport
-    if interface in ("simulator", "virtual"):
-        try:
-            scenario = SimulationScenario(scenario_name)
-        except ValueError:
-            logger.warning("Unknown scenario '%s', defaulting to multi_cycle", scenario_name)
-            scenario = SimulationScenario.MULTI_CYCLE
-        logger.info("Using VirtualSimulatorAdapter with scenario: %s", scenario.value)
-        adapter = VirtualSimulatorAdapter(scenario=scenario, broadcast_hz=20.0)
-    elif interface in ("holley", "holley_usbcan"):
-        from app.hardware.holley_usbcan import HolleyUsbCanAdapter
-        logger.info("Connecting to Holley USB-to-CAN Cable (WinUSB) at %d bps...", bitrate)
-        adapter = HolleyUsbCanAdapter(channel=channel, bitrate=bitrate)
-    else:
-        logger.info("Connecting to physical CAN transport: %s on %s at %d bps...", interface, channel, bitrate)
-        adapter = UsbCanAdapter(interface=interface, channel=channel, bitrate=bitrate)
+    logger.info("Connecting to CAN transport: %s on %s at %d bps...", interface, channel, bitrate)
+    adapter = create_hardware_adapter(
+        interface=interface,
+        channel=channel,
+        bitrate=bitrate,
+        scenario_name=scenario_name,
+        broadcast_hz=20.0,
+    )
 
     connected = await adapter.connect()
     if not connected:
@@ -538,106 +523,42 @@ async def run_copilot_session(
 # ─── Mode 3: Real-Time Web Dashboard ─────────────────────────────────────────
 
 def run_dashboard(
-    interface: str = "simulator",
-    channel: str = "sim_virtual0",
+    interface: str = "holley" if sys.platform == "win32" else "socketcan",
+    channel: str = "HOLLEY_USBCAN_0" if sys.platform == "win32" else "can0",
     bitrate: int = 1_000_000,
     host: str = "127.0.0.1",
     port: int = 8420,
     open_browser: bool = True,
+    display_mode: Optional[str] = None,
     config_dict: Optional[dict] = None,
 ) -> None:
-    """Launches the real-time FastAPI dashboard with WebSocket telemetry streamer."""
-    import uvicorn
-    from holley_can.agent_api import DashboardBroadcaster, create_app
-    from holley_can.alerts import AlertConfig, AlertEngine
-    from holley_can.listener import CANListener
-    from holley_can.storage import TimeSeriesStorage
+    """Launches the real-time FastAPI dashboard in a native desktop window, browser, or headless mode."""
+    from holley_can.bootstrap import build_dashboard_runtime
+    from holley_can.desktop import resolve_display_mode, run_dashboard_server
 
-    cfg = config_dict or {}
-    storage_cfg = cfg.get("storage", {})
-    alert_cfg = cfg.get("alerts", {})
-    dash_cfg = cfg.get("dashboard", {})
+    mode = display_mode or ("auto" if open_browser else "headless")
+    resolved = resolve_display_mode(mode)
 
     print("\n" + "═" * 76)
-    print("  EFI INTELLIGENCE COPILOT — LIVE WEB DASHBOARD")
+    print("  EFI INTELLIGENCE COPILOT — LIVE DASHBOARD & TUNING STUDIO")
     print("═" * 76)
     print(f"  Interface:  {interface}:{channel} @ {bitrate:,} bps")
-    print(f"  Dashboard:  http://{host}:{port}")
-    print("  Press Ctrl+C to stop the dashboard server.\n")
+    print(f"  Dashboard:  http://{host}:{port}  (mode: {resolved})")
+    print("  Close the desktop window or press Ctrl+C to stop the server.\n")
 
-    # If simulator, use built-in VirtualSimulatorAdapter inside CANListener
-    if interface in ("simulator", "virtual"):
-        interface = "simulator"
-        if not channel or channel in ("sim_virtual0", "sim_channel"):
-            channel = "multi_cycle"
-
-    # Initialize components
-    listener = CANListener(
+    runtime = build_dashboard_runtime(
         interface=interface,
         channel=channel,
         bitrate=bitrate,
-        receive_own_messages=False,
+        config_dict=config_dict,
     )
 
-    db_path = storage_cfg.get("database", "./data/holley_can.db")
-    os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
-
-    storage = TimeSeriesStorage(
-        db_path=db_path,
-        sample_rate_hz=storage_cfg.get("sample_rate_hz", 1.0),
-        retention_days=storage_cfg.get("retention_days", 90),
-        wal_mode=storage_cfg.get("wal_mode", True),
+    run_dashboard_server(
+        app=runtime.app,
+        host=host,
+        port=port,
+        mode=resolved,
     )
-
-    alert_config = AlertConfig(
-        enabled=alert_cfg.get("enabled", True),
-        lean_afr_offset=alert_cfg.get("lean_afr_offset", 0.5),
-        rich_afr_offset=alert_cfg.get("rich_afr_offset", 1.0),
-        timing_retard_deg=alert_cfg.get("timing_retard_deg", 3.0),
-        overboost_map_kpa=alert_cfg.get("overboost_map_kpa", 250.0),
-        low_voltage_v=alert_cfg.get("low_voltage_v", 13.0),
-        sensor_dropout_s=alert_cfg.get("sensor_dropout_s", 1.0),
-        can_error_rate_pct=alert_cfg.get("can_error_rate_pct", 1.0),
-    )
-    alert_engine = AlertEngine(config=alert_config)
-    broadcaster = DashboardBroadcaster(update_rate_ms=dash_cfg.get("update_rate_ms", 50))
-
-    # Wire up subscribers
-    listener.subscribe(storage.on_frame)
-    listener.subscribe(alert_engine.on_frame)
-    listener.subscribe(broadcaster.on_frame)
-
-    alert_engine.on_alert(
-        lambda alert: storage.log_alert(
-            severity=alert.severity.value,
-            alert_type=alert.alert_type,
-            channel=alert.channel,
-            message=alert.message,
-            value=alert.value,
-            threshold=alert.threshold,
-        )
-    )
-    alert_engine.on_alert(broadcaster.on_alert)
-
-    app = create_app(
-        listener=listener,
-        storage=storage,
-        alert_engine=alert_engine,
-        broadcaster=broadcaster,
-        cors_origins=cfg.get("api", {}).get("cors_origins", ["*"]),
-        app_config=cfg,
-    )
-
-    if open_browser:
-        browser_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
-        def _open():
-            time.sleep(1.2)
-            webbrowser.open(f"http://{browser_host}:{port}")
-        import threading
-        threading.Thread(target=_open, daemon=True).start()
-
-    # Run Uvicorn server
-    uvicorn.run(app, host=host, port=port, log_level="info")
 
 
 # ─── Master CLI Router ───────────────────────────────────────────────────────
@@ -671,13 +592,16 @@ def main() -> None:
     preflight_p.add_argument("--seconds", type=float, default=12.0, help="Sniff duration in seconds")
 
     # Subcommand: dashboard
-    dash_p = subparsers.add_parser("dashboard", help="Start real-time web dashboard and open browser")
+    dash_p = subparsers.add_parser("dashboard", help="Start real-time dashboard (native desktop window or browser)")
     dash_p.add_argument("--interface", type=str, default=None, help="CAN interface (holley, pcan, slcan, simulator)")
     dash_p.add_argument("--channel", type=str, default=None, help="Channel name or COM port")
     dash_p.add_argument("--bitrate", type=int, default=1_000_000, help="Bitrate in bps")
     dash_p.add_argument("--host", type=str, default=None, help="Bind host (default: config api.host or 127.0.0.1)")
     dash_p.add_argument("--port", type=int, default=8420, help="HTTP server port (default: 8420)")
-    dash_p.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
+    dash_p.add_argument("--no-browser", action="store_true", help="Headless mode: do not open desktop window or browser")
+    dash_p.add_argument("--desktop", action="store_true", help="Force native pywebview desktop window")
+    dash_p.add_argument("--browser", action="store_true", help="Open in default system web browser instead of native window")
+    dash_p.add_argument("--preload-latest", action="store_true", help="Preload the latest datalog on disk into the VE table on startup")
 
     # Subcommand: simulator
     sim_p = subparsers.add_parser("simulator", help="Quick run with virtual simulator demo")
@@ -698,14 +622,7 @@ def main() -> None:
         logger.info("Diagnostic log file(s): %s", ", ".join(str(p) for p in log_files))
     log_hardware_environment(f"command:{command}")
 
-    def default_channel_for_interface(iface: str) -> str:
-        if iface in ("holley", "holley_usbcan"):
-            return "HOLLEY_USBCAN_0"
-        elif iface in ("simulator", "virtual"):
-            return "sim_virtual0"
-        elif iface == "pcan":
-            return "PCAN_USBBUS1"
-        return "can0"
+    from app.hardware.factory import default_channel_for_interface
 
     try:
         if command == "preflight":
@@ -749,6 +666,18 @@ def main() -> None:
             host = getattr(args, "host", None) or config.get("api", {}).get("host", "127.0.0.1")
             port = getattr(args, "port", None) or config.get("api", {}).get("port", 8420)
             no_browser = getattr(args, "no_browser", False)
+            force_desktop = getattr(args, "desktop", False)
+            force_browser = getattr(args, "browser", False)
+            if no_browser:
+                ui_mode = "headless"
+            elif force_browser:
+                ui_mode = "browser"
+            elif force_desktop:
+                ui_mode = "desktop"
+            else:
+                ui_mode = "auto"
+            if getattr(args, "preload_latest", False):
+                config.setdefault("paths", {})["preload_latest_datalog"] = True
             run_dashboard(
                 interface=iface,
                 channel=chan,
@@ -756,6 +685,7 @@ def main() -> None:
                 host=host,
                 port=port,
                 open_browser=not no_browser,
+                display_mode=ui_mode,
                 config_dict=config,
             )
     except KeyboardInterrupt:
