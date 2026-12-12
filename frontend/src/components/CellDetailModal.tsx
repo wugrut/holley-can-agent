@@ -72,6 +72,13 @@ export function CellDetailModal({ cell, onClose, onAskGemini }: CellDetailModalP
               </span>
             </div>
           </div>
+          {cell.projected && (
+            <div className="modal-advice-box">
+              🛡️ Add-Only Boost Safety Projection: carried +{cell.correction_pct.toFixed(1)}% fuel
+              upward from measured {cell.projected_from_map_kpa ?? "lower"} kPa boost row so an
+              unexpected boost spike lands safely rich.
+            </div>
+          )}
           {cell.fp_warning && (
             <div className="modal-advice-box">
               ⚠️ Fuel rail pressure differential dropped below 53 PSI in this cell. Verify fuel

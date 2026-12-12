@@ -67,9 +67,15 @@ def register(app: FastAPI, ctx) -> None:
     # â”€â”€ AI Tune Optimizer (16x16 VE Matrix + Ctrl+V TSV + Post-Pull) â”€â”€â”€â”€
 
     @app.get("/api/optimizer/matrix")
-    async def get_optimizer_matrix(include_learn: bool = Query(True, description="Whether to fold Fuel Learn % into Base VE recommendations")):
+    async def get_optimizer_matrix(
+        include_learn: bool = Query(True, description="Whether to fold Fuel Learn % into Base VE recommendations"),
+        boost_safety_extrapolate: bool = Query(False, description="Carry positive (add-fuel) trims upward into unvisited boost rows (>105 kPa)"),
+    ):
         """Returns the 16x16 VE Hit & Correction Matrix, Holley TSV clipboard string, and Post-Pull scorecards."""
-        payload = matrix_with_context(include_learn=include_learn)
+        payload = matrix_with_context(
+            include_learn=include_learn,
+            boost_safety_extrapolate=boost_safety_extrapolate,
+        )
         payload["handoff_mode"] = handoff_watcher.handoff_mode
         payload["last_auto_ingested_log"] = handoff_watcher.last_auto_ingested_log
         return payload

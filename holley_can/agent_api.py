@@ -157,9 +157,12 @@ def create_app(
         temperature=float(ai_cfg.get("temperature", 0.2)),
     )
 
-    def matrix_with_context(include_learn: bool = True) -> dict:
+    def matrix_with_context(include_learn: bool = True, boost_safety_extrapolate: bool = False) -> dict:
         """VE matrix plus latest pull scorecard, safety alerts and pull-to-pull comparison."""
-        payload = ve_optimizer.get_matrix_payload(include_learn=include_learn)
+        payload = ve_optimizer.get_matrix_payload(
+            include_learn=include_learn,
+            boost_safety_extrapolate=boost_safety_extrapolate,
+        )
         cards = pull_detector.recent_scorecards  # newest first
         latest = cards[0] if cards else None
         payload["scorecards"] = cards

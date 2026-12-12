@@ -109,6 +109,7 @@ def register(app: FastAPI, ctx) -> None:
         """
         source_path = (payload or {}).get("source_path") or getattr(ve_optimizer, "loaded_terx_path", None)
         include_learn = (payload or {}).get("include_learn", True)
+        boost_safety_extrapolate = bool((payload or {}).get("boost_safety_extrapolate", False))
 
         if not source_path:
             # Fallback to discovering the latest Fairmont calibration
@@ -132,7 +133,12 @@ def register(app: FastAPI, ctx) -> None:
                     break
                 rev_idx += 1
 
-            cal = ve_optimizer.export_to_terx(out_p, source_path=src_p, include_learn=include_learn)
+            cal = ve_optimizer.export_to_terx(
+                out_p,
+                source_path=src_p,
+                include_learn=include_learn,
+                boost_safety_extrapolate=boost_safety_extrapolate,
+            )
             return {
                 "status": "success",
                 "message": f"Exported verified calibration to {out_name}",

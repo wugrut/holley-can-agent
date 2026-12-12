@@ -6,9 +6,11 @@ interface VeOptimizerPanelProps {
   matrix: VeMatrixPayload | null;
   channels: Record<string, LiveChannel>;
   includeLearn: boolean;
+  boostExtrapolate: boolean;
   terxList: TerxCalibrationSummary[];
   revisions: TuneRevision[];
   onToggleIncludeLearn: (checked: boolean) => void;
+  onToggleBoostExtrapolate: (checked: boolean) => void;
   onResetOptimizer: () => void;
   onLoadTerx: (path: string) => void;
   onUploadTerx: (file: File) => void;
@@ -44,6 +46,7 @@ function findBracketIndices(axis: number[], value: number): { nearest: number; l
 }
 
 function cellClass(cell: VeCell): string {
+  if (cell.projected) return "ve-cell projected";
   if (cell.hits === 0) return "ve-cell empty";
   if (cell.confidence === "low") return "ve-cell low";
   if (cell.correction_pct > 1.0) return "ve-cell lean";
@@ -55,9 +58,11 @@ export function VeOptimizerPanel({
   matrix,
   channels,
   includeLearn,
+  boostExtrapolate,
   terxList,
   revisions,
   onToggleIncludeLearn,
+  onToggleBoostExtrapolate,
   onResetOptimizer,
   onLoadTerx,
   onUploadTerx,
@@ -240,6 +245,17 @@ export function VeOptimizerPanel({
             />
             <span>Fold Fuel Learn %</span>
           </label>
+          <label
+            className="toggle-control"
+            title="Carry positive (add-fuel) trims upward into unvisited boost rows (>105 kPa) so boost spikes land rich instead of lean. Never pulls fuel."
+          >
+            <input
+              type="checkbox"
+              checked={boostExtrapolate}
+              onChange={(e) => onToggleBoostExtrapolate(e.target.checked)}
+            />
+            <span>🛡️ Boost Safety (+Fuel Only)</span>
+          </label>
           <button
             type="button"
             className="header-btn icon-btn"
@@ -348,10 +364,10 @@ export function VeOptimizerPanel({
                       title={`${cell.map_kpa} kPa @ ${cell.rpm} RPM | Hits: ${cell.hits} | Trim: ${cell.correction_pct >= 0 ? "+" : ""}${cell.correction_pct.toFixed(1)}%`}
                     >
                       <div className="ve-val">{cell.recommended_ve.toFixed(1)}</div>
-                      {cell.hits > 0 && (
+                      {(cell.hits > 0 || cell.projected) && (
                         <div className="ve-delta">
                           {cell.correction_pct >= 0 ? "+" : ""}
-                          {cell.correction_pct.toFixed(1)}%{cell.limited ? "▲" : ""}
+                          {cell.correction_pct.toFixed(1)}%{cell.projected ? "↗" : cell.limited ? "▲" : ""}
                         </div>
                       )}
                     </td>
@@ -368,6 +384,7 @@ export function VeOptimizerPanel({
         <span><i className="lg rich" /> rich (remove fuel)</span>
         <span><i className="lg ok" /> within target</span>
         <span><i className="lg low" /> too few samples</span>
+        <span><i className="lg projected" /> projected (+fuel safety ↗)</span>
         <span className="lg-note">▲ = capped at {matrix?.max_step_pct ?? 5}% per pass</span>
         {toast && <span style={{ marginLeft: "auto", color: "#00e676" }}>{toast}</span>}
       </div>

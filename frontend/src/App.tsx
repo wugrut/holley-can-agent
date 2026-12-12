@@ -34,6 +34,7 @@ export function App() {
   const [copilotStatus, setCopilotStatus] = useState<CopilotStatusResponse | null>(null);
   const [matrix, setMatrix] = useState<VeMatrixPayload | null>(null);
   const [includeLearn, setIncludeLearn] = useState(true);
+  const [boostExtrapolate, setBoostExtrapolate] = useState(false);
   const [terxList, setTerxList] = useState<TerxCalibrationSummary[]>([]);
   const [revisions, setRevisions] = useState<TuneRevision[]>([]);
   const [activeLogName, setActiveLogName] = useState<string | null>(null);
@@ -47,8 +48,8 @@ export function App() {
     ]);
   }, []);
 
-  const refreshMatrix = useCallback(async (foldLearn: boolean) => {
-    const data = await api.getOptimizerMatrix(foldLearn);
+  const refreshMatrix = useCallback(async (foldLearn: boolean, extrapolateBoost: boolean) => {
+    const data = await api.getOptimizerMatrix(foldLearn, extrapolateBoost);
     setMatrix(data);
     if (data.tune_history) setRevisions(data.tune_history);
     if (data.last_auto_ingested_log) setActiveLogName(data.last_auto_ingested_log);
@@ -75,10 +76,10 @@ export function App() {
   useEffect(() => {
     if (!isEngineRunning) return;
     const timer = window.setInterval(() => {
-      refreshMatrix(includeLearn).catch(() => {});
+      refreshMatrix(includeLearn, boostExtrapolate).catch(() => {});
     }, 1500);
     return () => window.clearInterval(timer);
-  }, [isEngineRunning, includeLearn, refreshMatrix]);
+  }, [isEngineRunning, includeLearn, boostExtrapolate, refreshMatrix]);
 
   useEffect(() => {
     const savedKey = localStorage.getItem("holley_gemini_api_key");
@@ -94,7 +95,7 @@ export function App() {
       if (catRes) setCatalog(catRes.channels);
       if (statusRes) setCopilotStatus(statusRes);
       if (terxRes) setTerxList(terxRes.calibrations);
-      await refreshMatrix(true).catch(() => {});
+      await refreshMatrix(true, false).catch(() => {});
     };
     init();
   }, [refreshMatrix]);
@@ -185,11 +186,16 @@ export function App() {
             matrix={matrix}
             channels={channels}
             includeLearn={includeLearn}
+            boostExtrapolate={boostExtrapolate}
             terxList={terxList}
             revisions={revisions}
             onToggleIncludeLearn={async (checked) => {
               setIncludeLearn(checked);
-              await refreshMatrix(checked);
+              await refreshMatrix(checked, boostExtrapolate);
+            }}
+            onToggleBoostExtrapolate={async (checked) => {
+              setBoostExtrapolate(checked);
+              await refreshMatrix(includeLearn, checked);
             }}
             onResetOptimizer={async () => {
               const res = await api.resetOptimizer();
@@ -206,7 +212,7 @@ export function App() {
               if (disc) setTerxList(disc.calibrations);
             }}
             onExportTerx={async () => {
-              const res = await api.exportTerx(includeLearn, matrix?.loaded_terx_path);
+              const res = await api.exportTerx(includeLearn, matrix?.loaded_terx_path, boostExtrapolate);
               appendMessage(
                 "assistant",
                 "TERX EXPORT",

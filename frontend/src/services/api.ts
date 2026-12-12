@@ -62,8 +62,10 @@ export const api = {
     );
   },
 
-  getOptimizerMatrix(includeLearn = true): Promise<VeMatrixPayload> {
-    return jsonFetch(`/api/optimizer/matrix?include_learn=${includeLearn ? "true" : "false"}`);
+  getOptimizerMatrix(includeLearn = true, boostSafetyExtrapolate = false): Promise<VeMatrixPayload> {
+    return jsonFetch(
+      `/api/optimizer/matrix?include_learn=${includeLearn ? "true" : "false"}&boost_safety_extrapolate=${boostSafetyExtrapolate ? "true" : "false"}`
+    );
   },
 
   resetOptimizer() {
@@ -120,7 +122,7 @@ export const api = {
     }>("/api/terx/upload", { method: "POST", body: form });
   },
 
-  exportTerx(includeLearn = true, sourcePath?: string | null) {
+  exportTerx(includeLearn = true, sourcePath?: string | null, boostSafetyExtrapolate = false) {
     return jsonFetch<{
       status: string;
       filename?: string;
@@ -129,7 +131,11 @@ export const api = {
     }>("/api/terx/export", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ include_learn: includeLearn, source_path: sourcePath || undefined }),
+      body: JSON.stringify({
+        include_learn: includeLearn,
+        source_path: sourcePath || undefined,
+        boost_safety_extrapolate: boostSafetyExtrapolate,
+      }),
     });
   },
 };

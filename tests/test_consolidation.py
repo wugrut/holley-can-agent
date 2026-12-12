@@ -59,3 +59,72 @@ def test_clean_slate_defaults(tmp_path):
 
     watcher = AutoHandoffWatcher(MagicMock(), MagicMock(), MagicMock())
     assert watcher.preload_latest is False
+
+
+def test_boost_safety_extrapolation_add_only():
+    from holley_can.tuning.ve_optimizer import VETableOptimizer
+
+    opt = VETableOptimizer()
+    # Use deterministic turbo axes independent of any local .terx files on disk
+    opt.map_axis = [20, 35, 50, 65, 80, 95, 105, 120, 140, 160, 180, 200, 220, 240, 250, 260]
+    opt.rpm_axis = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000, 6250, 6500, 6750, 7000]
+    opt.reset()
+    # Feed enough steady-state lean samples at 180 kPa / 4500 RPM (needs +fuel)
+    # and rich samples at 180 kPa / 5500 RPM (needs -fuel)
+    for i in range(15):
+        opt.ingest_row({
+            "timestamp_s": i * 0.1,
+            "rpm": 4500.0,
+            "map_kpa": 180.0,
+            "tps": 90.0,
+            "coolant_temp": 190.0,
+            "afr_avg": 12.1,
+            "target_afr": 11.5,
+            "cl_comp": 4.0,
+            "learn_status": 0.0,
+            "fuel_pressure": 70.0,
+        })
+    for i in range(15):
+        opt.ingest_row({
+            "timestamp_s": 2.0 + i * 0.1,
+            "rpm": 5500.0,
+            "map_kpa": 180.0,
+            "tps": 90.0,
+            "coolant_temp": 190.0,
+            "afr_avg": 10.8,
+            "target_afr": 11.5,
+            "cl_comp": -4.0,
+            "learn_status": 0.0,
+            "fuel_pressure": 70.0,
+        })
+
+    def find_cell(payload, map_kpa, rpm):
+        for row in payload["rows"]:
+            if row["map_kpa"] == map_kpa:
+                for c in row["cells"]:
+                    if c["rpm"] == rpm:
+                        return c
+        raise AssertionError(f"Cell {map_kpa} kPa @ {rpm} RPM not found")
+
+    # Default (off): higher unvisited boost row (220 kPa) stays untouched
+    off = opt.get_matrix_payload(boost_safety_extrapolate=False)
+    assert off["projected_cells"] == 0
+    assert find_cell(off, 220, 4500)["projected"] is False
+    assert find_cell(off, 220, 4500)["correction_pct"] == 0.0
+
+    # Enabled (on): lean column projects +fuel upward to 220 kPa, rich column does NOT project -fuel
+    on = opt.get_matrix_payload(boost_safety_extrapolate=True)
+    assert on["projected_cells"] > 0
+    lean_upper = find_cell(on, 220, 4500)
+    assert lean_upper["projected"] is True
+    assert lean_upper["confidence"] == "projected"
+    assert lean_upper["correction_pct"] > 0.0
+    assert lean_upper["recommended_ve"] > lean_upper["base_ve"]
+
+    rich_upper = find_cell(on, 220, 5500)
+    assert rich_upper["projected"] is False
+    assert rich_upper["correction_pct"] == 0.0
+
+    # Vacuum rows (<= 105 kPa) are never projected
+    vac = find_cell(on, 65, 4500)
+    assert vac["projected"] is False

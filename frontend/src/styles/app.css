@@ -1677,3 +1677,21 @@ body {
   position: relative;
   z-index: 2;
 }
+
+
+/* ─── Add-Only Boost Safety Projected Cells ──────────────────────────────── */
+.ve-table td.ve-cell.projected {
+  background: rgba(168, 85, 247, 0.16);
+  outline: 1px dashed rgba(192, 132, 252, 0.65);
+  outline-offset: -1px;
+  color: #e9d5ff;
+}
+
+.ve-table td.ve-cell.projected .ve-delta {
+  color: #c084fc;
+}
+
+.ve-legend .lg.projected {
+  background: rgba(168, 85, 247, 0.45);
+  border: 1px dashed #c084fc;
+}

@@ -88,8 +88,10 @@ export interface VeCell {
   recommended_ve: number;
   correction_pct: number;
   raw_correction_pct: number;
-  confidence: "none" | "low" | "medium" | "high" | string;
+  confidence: "none" | "low" | "medium" | "high" | "projected" | string;
   limited: boolean;
+  projected?: boolean;
+  projected_from_map_kpa?: number | null;
   cl_comp_pct: number;
   learn_pct: number;
   afr_avg: number | null;
@@ -123,6 +125,8 @@ export interface VeMatrixPayload {
   min_hits: number;
   low_confidence_cells: number;
   limited_cells: number;
+  projected_cells?: number;
+  boost_safety_extrapolate?: boolean;
   cells_populated: number;
   cells_touched: number;
   cells_needing_change: number;

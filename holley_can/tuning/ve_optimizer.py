@@ -279,6 +279,7 @@ class VETableOptimizer:
         target_path: Union[str, Path],
         source_path: Optional[Union[str, Path]] = None,
         include_learn: bool = True,
+        boost_safety_extrapolate: bool = False,
     ) -> TerxCalibration:
         """
         Export the recommended VE table directly into a .terx calibration file.
@@ -289,7 +290,11 @@ class VETableOptimizer:
             raise ValueError("No source .terx calibration specified or previously loaded")
 
         cal = TerxCalibration.from_file(src)
-        payload = self.get_matrix_payload(include_learn=include_learn, include_comparison=False)
+        payload = self.get_matrix_payload(
+            include_learn=include_learn,
+            include_comparison=False,
+            boost_safety_extrapolate=boost_safety_extrapolate,
+        )
 
         new_ve_grid = [[self.default_base_ve[m][r] for r in range(16)] for m in range(16)]
         for row in payload["rows"]:
@@ -497,9 +502,17 @@ class VETableOptimizer:
             self.save_revision()
         return self.get_matrix_payload()
 
-    def export_holley_tsv(self, include_learn: bool = True) -> str:
+    def export_holley_tsv(
+        self,
+        include_learn: bool = True,
+        boost_safety_extrapolate: bool = False,
+    ) -> str:
         """Tab-delimited 16x16 recommended VE table, ready to paste into Holley's Fuel VE table."""
-        return self.get_matrix_payload(include_learn=include_learn, include_comparison=False)["holley_tsv_ve"]
+        return self.get_matrix_payload(
+            include_learn=include_learn,
+            include_comparison=False,
+            boost_safety_extrapolate=boost_safety_extrapolate,
+        )["holley_tsv_ve"]
 
     def _snapshot(self) -> Dict[str, Any]:
         payload = self.get_matrix_payload(include_learn=True, include_comparison=False)
@@ -552,9 +565,14 @@ class VETableOptimizer:
             ),
         }
 
-    def get_matrix_payload(self, include_learn: bool = True, include_comparison: bool = True) -> Dict[str, Any]:
+    def get_matrix_payload(
+        self,
+        include_learn: bool = True,
+        include_comparison: bool = True,
+        boost_safety_extrapolate: bool = False,
+    ) -> Dict[str, Any]:
         """Returns the full 16x16 matrix (ordered top-to-bottom from highest MAP down to lowest)."""
-        cache_key = (bool(include_learn), bool(include_comparison), self.last_source)
+        cache_key = (bool(include_learn), bool(include_comparison), bool(boost_safety_extrapolate), self.last_source)
         cached = self._matrix_cache.get(cache_key)
         if cached is not None:
             return dict(cached)
@@ -567,16 +585,12 @@ class VETableOptimizer:
         cells_with_active_learn = 0
         low_confidence_cells = 0
         limited_cells = 0
+        projected_cells = 0
         snapshot_cells: Dict[str, Dict[str, float]] = {}
-        tsv_ve_lines: List[str] = []
-        tsv_corr_lines: List[str] = []
 
         for m_idx in range(15, -1, -1):
             map_val = self.map_axis[m_idx]
             row_cells: List[Dict[str, Any]] = []
-            ve_line_vals: List[str] = []
-            corr_line_vals: List[str] = []
-
             for r_idx, rpm_val in enumerate(self.rpm_axis):
                 acc = self.grid[m_idx][r_idx]
                 default_ve = self.default_base_ve[m_idx][r_idx]
@@ -592,6 +606,8 @@ class VETableOptimizer:
                         "raw_correction_pct": 0.0,
                         "confidence": "none",
                         "limited": False,
+                        "projected": False,
+                        "projected_from_map_kpa": None,
                         "cl_comp_pct": 0.0,
                         "learn_pct": 0.0,
                         "afr_avg": None,
@@ -599,8 +615,6 @@ class VETableOptimizer:
                         "fp_warning": False,
                         "knock_deg": 0.0,
                     })
-                    ve_line_vals.append(f"{default_ve:.1f}")
-                    corr_line_vals.append("0.0")
                     continue
 
                 cells_touched += 1
@@ -669,6 +683,8 @@ class VETableOptimizer:
                     "raw_correction_pct": round(raw_corr_pct, 1),
                     "confidence": confidence,
                     "limited": limited,
+                    "projected": False,
+                    "projected_from_map_kpa": None,
                     "cl_comp_pct": round(avg_cl, 1),
                     "learn_pct": round(avg_learn, 1),
                     "afr_avg": round(avg_afr, 2),
@@ -679,16 +695,51 @@ class VETableOptimizer:
                     "fp_warning": fp_warn,
                     "knock_deg": round(avg_knock, 1),
                 })
-                ve_line_vals.append(f"{rec_ve:.1f}")
-                corr_line_vals.append(f"{clamped_corr_pct:+.1f}")
 
             rows_out.append({
                 "map_kpa": map_val,
                 "boost_psig": round(max(0.0, (map_val - 101.3) * 0.145038), 1),
                 "cells": row_cells,
             })
-            tsv_ve_lines.append("\t".join(ve_line_vals))
-            tsv_corr_lines.append("\t".join(corr_line_vals))
+
+        # Optional add-only boost safety extrapolation:
+        # Carries strictly positive (add-fuel) trims upward into unvisited/low-confidence
+        # higher boost rows (> 105 kPa) per RPM column. Never pulls fuel or touches vacuum rows.
+        if boost_safety_extrapolate and rows_out:
+            num_cols = len(self.rpm_axis)
+            for r_idx in range(num_cols):
+                carried_pos_pct = 0.0
+                carried_from_map: Optional[float] = None
+                for row_idx in range(len(rows_out) - 1, -1, -1):
+                    row_map = rows_out[row_idx]["map_kpa"]
+                    cell = rows_out[row_idx]["cells"][r_idx]
+                    if cell["hits"] >= self.min_hits and not cell["fp_warning"] and row_map >= 100:
+                        if cell["correction_pct"] > 0.0:
+                            carried_pos_pct = float(cell["correction_pct"])
+                            carried_from_map = float(row_map)
+                        else:
+                            carried_pos_pct = 0.0
+                            carried_from_map = None
+                    elif row_map > 105 and carried_pos_pct > 0.0 and (
+                        cell["hits"] == 0 or cell["confidence"] == "low"
+                    ):
+                        proj_pct = round(min(self.max_step_pct, carried_pos_pct), 1)
+                        proj_ve = max(15.0, min(160.0, round(cell["base_ve"] * (1.0 + proj_pct / 100.0), 1)))
+                        cell["correction_pct"] = proj_pct
+                        cell["recommended_ve"] = proj_ve
+                        cell["confidence"] = "projected"
+                        cell["projected"] = True
+                        cell["projected_from_map_kpa"] = carried_from_map
+                        projected_cells += 1
+
+        tsv_ve_lines = [
+            "\t".join(f"{c['recommended_ve']:.1f}" for c in row["cells"])
+            for row in rows_out
+        ]
+        tsv_corr_lines = [
+            "\t".join(f"{c['correction_pct']:+.1f}" if c["correction_pct"] != 0.0 else "0.0" for c in row["cells"])
+            for row in rows_out
+        ]
 
         payload = {
             "platform": self.vehicle_spec.get("vehicle", FAIRMONT_PLATFORM_SPEC["vehicle"]),
@@ -700,6 +751,8 @@ class VETableOptimizer:
             "min_hits": self.min_hits,
             "low_confidence_cells": low_confidence_cells,
             "limited_cells": limited_cells,
+            "projected_cells": projected_cells,
+            "boost_safety_extrapolate": boost_safety_extrapolate,
             "cells_populated": cells_touched,
             "comparison": self._build_comparison(snapshot_cells) if include_comparison else None,
             "tune_history": self.get_history(),
