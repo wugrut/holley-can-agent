@@ -34,7 +34,7 @@ EFI Intelligence Copilot separates low-level binary transport/file ingestion, ma
    │
    ▼
 [ AGENTIC AI REASONING TIER (google-genai SDK) ]
-   ├── Google Gemini 2.5 Flash / Pro with Function Calling
+   ├── Google Gemini 4 (Hydrogen / Neon / Carbon) & 3.8 Flash with Function Calling
    ├── Offline Deterministic Fallback Engine (when API key is absent)
    └── Conversational Calibration Co-Driver
    │
@@ -59,7 +59,7 @@ holley-can-agent/
 │
 ├── holley_can/                 # Core Python Package
 │   ├── __init__.py
-│   ├── gemini_agent.py         # Google Gemini 2.5 integration & grounded tool declarations
+│   ├── gemini_agent.py         # Google Gemini 4 integration & grounded tool declarations
 │   ├── tune_optimizer.py       # 16x16 VE calculation, transient filter, AutoHandoffWatcher
 │   ├── datalog_reader.py       # Holley .dl / .dlz binary decompression & parser
 │   ├── agent_api.py            # FastAPI REST endpoints, WebSocket broker, auto-watch coordinator
@@ -70,7 +70,10 @@ holley-can-agent/
 │   └── static/                 # Streamlined Two-Panel Studio Web Assets
 │       ├── index.html          # Studio interface layout
 │       ├── style.css           # Modern dark-mode performance styling
-│       └── dashboard.js        # WebSocket client, chat manager, VE heatmap renderer
+│   ├── bootstrap.py            # Canonical FastAPI + CANListener + storage runtime assembly
+│   ├── desktop.py              # Native pywebview (Edge WebView2) desktop window shell
+│   ├── schemas.py              # Typed Pydantic REST API request/response contracts
+│   └── static/                 # Compiled Vite + React + TypeScript bundle (built from frontend/)
 │
 ├── docs/                       # Engineering Specifications & Protocols
 │   ├── AI_ARCHITECTURE.md      # Grounded AI design, safety firewalls, prompt strategies
@@ -95,7 +98,7 @@ holley-can-agent/
 
 ### 3.1 Grounded Gemini Agent Service (`holley_can/gemini_agent.py`)
 
-The AI reasoning engine uses the official `google-genai` SDK targeting **Gemini 2.5 Flash** (default) or **Gemini 2.5 Pro**:
+The AI reasoning engine uses the official `google-genai` SDK targeting **Gemini 4 Hydrogen** (default), **Gemini 4 Neon**, **Gemini 4 Carbon**, or **Gemini 3.8 Flash**:
 
 * **Safety Invariant:** The LLM is never given direct access to operating system sockets or CAN hardware.
 * **Deterministic Function Calling:** All data is provided through four strictly declared tools:
@@ -164,7 +167,7 @@ To ensure flawless execution on the tuning laptop without requiring Python or ad
 - Runtime path resolver:
   - Reads bundled static assets from `sys._MEIPASS`.
   - Writes outputs (`COPY 16x16 VE TABLE (CTRL+V).txt`, logs, config) to `sys.executable` directory.
-- Double-clicking the `.exe` automatically spawns the background server, launches the default browser to `http://localhost:8420`, and activates the auto-watcher.
+- Double-clicking the `.exe` automatically spawns the background server, opens the native Edge WebView2 desktop window (`pywebview`, with `--browser` / `--no-browser` fallback), and activates the auto-handoff watcher.
 
 ---
 

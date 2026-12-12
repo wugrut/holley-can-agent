@@ -3,29 +3,34 @@
 *Calibrated for the **1980 Ford Fairmont 4-Door "Boxtop" Turbo 4.8L LS + GM 4L80E** Platform*
 
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Google GenAI: Gemini 2.5](https://img.shields.io/badge/AI-Google_Gemini_2.5-4285F4.svg)](https://aistudio.google.com/)
-[![Executable: Standalone .EXE](https://img.shields.io/badge/Windows-Standalone_.EXE-00e676.svg)]()
-[![Tests: 143 Passing](https://img.shields.io/badge/Tests-143%2F143_Passing-brightgreen.svg)]()
+[![Frontend: React + TypeScript](https://img.shields.io/badge/UI-React_%2B_TypeScript-61DAFB.svg)](https://react.dev/)
+[![Google GenAI: Gemini 4](https://img.shields.io/badge/AI-Google_Gemini_4-4285F4.svg)](https://aistudio.google.com/)
+[![Executable: Standalone .EXE](https://img.shields.io/badge/Windows-Native_Desktop_.EXE-00e676.svg)]()
+[![Tests: 154 Passing](https://img.shields.io/badge/Tests-154%2F154_Passing-brightgreen.svg)]()
 
 ---
 
 ## ⚡ BLUF (Bottom Line Up Front)
 
-**Holley EFI Intelligence Copilot** is a high-performance calibration and telemetry companion that combines a **Customizable Live Digital HUD**, an automated **16×16 Fuel VE Table Optimizer**, and an expert tuning assistant powered by **Google Gemini 2.5**.
+**Holley EFI Intelligence Copilot** is a high-performance calibration and telemetry companion that combines a **Customizable Live Digital HUD**, a Terminator X-aligned **16×16 Fuel VE & Spark/Knock Studio**, and an expert tuning assistant powered by **Google Gemini 4**.
 
-1. **Standalone Single Executable (`Holley_EFI_Copilot.exe`)**:
-   - Zero installation, zero dependencies, zero Python required on your tuning laptop.
-   - Simply double-click **`Holley_EFI_Copilot.exe`**; it boots the server, launches your browser to `http://127.0.0.1:8420`, and immediately begins watching your Holley folders.
-2. **Two Clean, Dedicated Workspaces**:
-   - **`⚡ Live Dash`**: High-contrast, full-screen digital instrument cluster with 4 presets (*Drag Strip*, *Street Cruiser*, *Dyno Tuning*, *Sensor Health*), 4 modular gauge styles (Radial Swept Dial, Linear Level Bar, Digital Stat Box, Rolling Sparkline), and real-time hardware circuit fault badges.
-   - **`🎯 Tuning Studio`**: The dual-panel AI Calibration Copilot and 16×16 Fuel VE Optimizer.
-3. **Zero-Touch Auto-Pilot Datalog Ingestion**:
-   - Automatically monitors `Documents\Holley\Terminator X V3\Data Logs\`, Google Drive, and handheld SD cards.
-   - When you click "Stop Datalog" in Holley software, the Copilot ingests the run in **~1.5 seconds**, slices out the WOT pull, updates the 16×16 VE table, and Gemini automatically reviews the pass in your studio chat with voice announcements.
+1. **Native Desktop Standalone Executable (`Holley_EFI_Copilot.exe`)**:
+   - Zero installation, zero Python/Node required on your tuning laptop.
+   - Double-click **`Holley_EFI_Copilot.exe`** to open a dedicated dark-themed Windows Edge WebView2 desktop window (`pywebview`) with clean server shutdown on window close (use `--browser` for a browser tab or `--no-browser` for headless mode).
+   - **Clean-Slate Startup**: Starts cleanly without preloading old/test datalogs or simulator data by default (pass `--preload-latest` to preload the newest log on disk, or `--interface simulator` for offline demos).
+2. **Two Clean, Dedicated Workspaces (Vite + React + TypeScript)**:
+   - **`⚡ Live Dash`**: High-contrast, full-screen digital instrument cluster with 4 presets (*Drag Strip*, *Street Cruiser*, *Dyno / Tuning*, *Sensor Health*) + saved *Custom* layout, 4 gauge styles (Radial Dial, Linear Bar, Digital Stat Box, Rolling Sparkline), and real-time hardware circuit fault badges.
+   - **`🎯 Tuning Studio`**: Dual-panel Gemini 4 Calibration Copilot + **`[⛽ Fuel VE | ⚡ Spark & Knock]`** 16×16 table studio with:
+     - **Real-Time Live Cell Tracer**: Cyan glow on the active `RPM × MAP kPa` cell + 4-cell interpolation bracket while streaming live CAN.
+     - **Multi-Cell Region Selection**: Click-and-drag or `Shift+Click` any rectangular block of cells and click **`✨ Ask Gemini About N Cells`** for zone-level trend and smoothness analysis.
+     - **4-Cell Bilinear VE Attribution**: Matches Terminator X ECU interpolation across straddling cells with `-3.0 PSI` fuel-pressure sag interlock and MAT/high-IAT (`> 165°F`) rejection.
+     - **Opt-In Add-Only Boost Safety Extrapolation**: Carries strictly positive (`+fuel`) trims upward into unvisited boost rows (`> 105 kPa`) so unexpected boost spikes land rich, never lean.
+     - **WOT Multi-Trace Pull Chart & Pull-to-Pull Deltas**: Visualizes RPM, Boost, Measured vs. Target AFR, and 58 PSI Rail Differential after every pass, plus Bank 1 vs. Bank 2 wideband imbalance alerts.
+3. **Automatic WinUSB Handoff & Zero-Touch Datalog Ingestion**:
+   - Automatically **yields** the Holley USB-CAN cable when `Terminator X.exe` opens and **reclaims** live CAN streaming after it closes.
+   - Monitors `Documents\Holley\Terminator X V3\Data Logs\`, Google Drive, and handheld SD cards with NumPy-accelerated `.dlz` decompression and LRU caching.
 4. **Direct `.terx` Tune File Saving & 1-Click `Ctrl+V`**:
-   - Save corrections directly into your `.terx` calibration file with automatic IEEE 802.3 CRC-32 recalculation.
-   - Or click **`📋 COPY 16×16 VE (CTRL+V)`** to paste directly into Holley software (**Fuel ICF → Base Fuel Table**).
+   - Save corrections directly into a new versioned `.terx` calibration file (`*_copilot_vN.terx`) with automatic IEEE 802.3 CRC-32 recalculation, or copy the 16×16 Base VE table for `Ctrl+V` paste into Holley software.
 5. **Persistent Connection Diagnostics**:
    - Automatically logs USB-CAN handshakes, WinUSB handle locks, and telemetry frame rates to `logs/holley_copilot.log` (mirrored to `G:\My Drive\Holley\logs\`).
    - One-click **`🩺`** button in the header copies a complete hardware diagnostic snapshot straight to your clipboard.
@@ -94,9 +99,9 @@ Every tool and reasoning prompt in the Copilot is grounded in the exact mechanic
 
 ---
 
-## 🤖 Gemini 2.5 Agentic Capabilities
+## 🤖 Gemini 4 Agentic Capabilities
 
-The AI layer uses Google's official `google-genai` SDK with **Gemini 2.5 Flash / Pro**.
+The AI layer uses Google's official `google-genai` SDK targeting **Gemini 4 Hydrogen** (`gemini-4-hydrogen`, default) with live model switching in the Studio UI between **Gemini 4 Hydrogen**, **Gemini 4 Neon** (`gemini-4-neon`), **Gemini 4 Carbon** (`gemini-4-carbon`), and **Gemini 3.8 Flash** (`gemini-3.8-flash`).
 
 Rather than hallucinating or guessing numbers, Gemini calls **grounded, deterministic Python tools** behind the scenes:
 
@@ -145,26 +150,37 @@ The application includes an active background file watcher (`AutoHandoffWatcher`
 
 ## 🚀 Quickstart: Running on Your Tuning Laptop
 
-### Option 1: Standalone Single Executable (No Python Required)
+### Option 1: Standalone Single Executable (No Python or Node Required)
 1. On your tuning laptop, open **`G:\My Drive\Holley`** (or extract the portable zip).
 2. Double-click:
    ```cmd
    Holley_EFI_Copilot.exe
    ```
-3. Your browser automatically opens to `http://127.0.0.1:8420`.
-4. *(Optional)* Click **🔑 Gemini Key** in the header and paste your free Google Gemini API key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey). (If left blank, the app runs on its built-in offline EFI expert engine).
+3. The native desktop window opens automatically (still accessible from a phone/tablet on WiFi at `http://<laptop-ip>:8420`).
+4. *(Optional)* Click **🔑** in the header and paste your Google Gemini API key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey). (If left blank, the app runs on its built-in offline EFI expert engine).
 
-### Option 2: Running from Python Source
+### Option 2: Running from Source (Python + Vite/React Frontend)
 ```bash
 # Clone the repository
 git clone https://github.com/wugrut/holley-can-agent.git
 cd holley-can-agent
 
-# Install dependencies
+# Install Python dependencies
 pip install -r requirements.txt
 
-# Run the studio
+# Run the native desktop studio (clean slate, Holley WinUSB default)
 python portable_entry.py dashboard --port 8420
+
+# Optional flags:
+#   --interface simulator   # Stream virtual ECU demo data
+#   --browser               # Open in default web browser instead of native window
+#   --no-browser            # Headless server mode (e.g. Linux / EVO-X2)
+#   --preload-latest        # Preload newest .dl/.dlz on disk at startup
+
+# Frontend development (hot-reload Vite dev server proxying /api and /ws -> :8420)
+cd frontend && npm install && npm run dev
+# Build production UI bundle into holley_can/static/
+npm run build
 ```
 
 ---
@@ -179,24 +195,7 @@ pytest -v
 
 ```text
 ============================= test session starts =============================
-collected 111 items
-
-tests/test_ai_copilot.py ...                                             [  2%]
-tests/test_baseline.py ......                                            [  8%]
-tests/test_diagnostics.py .......                                        [ 14%]
-tests/test_dl_parser.py ....                                             [ 18%]
-tests/test_events.py ....                                                [ 21%]
-tests/test_hardware.py .......                                           [ 27%]
-tests/test_hefi_protocol.py ....                                         [ 31%]
-tests/test_holley_usbcan.py ..........................                   [ 54%]
-tests/test_protocol.py ........................                          [ 76%]
-tests/test_reports.py ..                                                 [ 78%]
-tests/test_simulator.py .......                                          [ 84%]
-tests/test_storage.py ....                                               [ 88%]
-tests/test_telemetry_quality.py ..........                               [ 97%]
-tests/test_vehicle.py ...                                                [100%]
-
-============================= 111 passed in 2.10s =============================
+154 passed in 5.47s
 ```
 
 ---
@@ -215,4 +214,4 @@ tests/test_vehicle.py ...                                                [100%]
 
 Distributed under the MIT License.
 
-**Passive CAN Read-Only Safety Invariant:** Holley EFI Intelligence Copilot operates in strictly passive listen-only mode on the CAN bus and **never** transmits CAN frames or flashes ECU EEPROM. When you explicitly export a `.terx` calibration, it writes a new versioned local file (`*_copilot_vN.terx`) with a verified CRC-32 checksum without overwriting your original tune or writing to the ECU.
+**Read-Only Calibration Safety Invariant:** Holley EFI Intelligence Copilot **never** flashes ECU EEPROM or modifies live ECU tables. Over the Holley 558-443 USB-CAN cable, it passively listens to `0x1E...` HEFI/Racepak broadcasts and—when broadcasts are absent—performs read-only Bus-1 RPC monitor polling (`cmd 0x44`, disableable via `HOLLEY_AUTO_MONITOR_POLL=0` for strict zero-TX passive listening). When you explicitly export a `.terx` calibration, it writes a new versioned local file (`*_copilot_vN.terx`) with a verified CRC-32 checksum without overwriting your original tune.

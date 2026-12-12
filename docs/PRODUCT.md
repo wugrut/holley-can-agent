@@ -45,7 +45,7 @@ The user experience centers on a fast, hands-free loop designed for the tuning l
   └────────────┬────────────┘
                ▼
   ┌─────────────────────────┐
-  │  5. Gemini AI Audit     │  Gemini 2.5 reviews fuel system tracking (58 PSI rail delta),
+  │  5. Gemini AI Audit     │  Gemini 4 reviews fuel system tracking (58 PSI rail delta),
   │     & Interactive Chat  │  boost ramp rate, and knock risk with grounded tools.
   └─────────────────────────┘
 ```
@@ -81,7 +81,7 @@ These rules are mandatory, enforced by code architecture, and non-negotiable:
 
 ### Feature A: Streamlined Two-Panel Tuning & Explanation Studio
 * **Left Panel (Gemini AI Calibration Co-Driver):**
-  - Conversational interface powered by Google Gemini 2.5 (`google-genai` SDK).
+  - Conversational interface powered by Google Gemini 4 (`google-genai` SDK).
   - Quick-prompt diagnostic chips: "Audit Fuel System", "Optimize 16×16 VE Table", "WOT Health Check", "Detect Knock & Timing Retard".
   - Interactive file dropzone supporting drag-and-drop `.dl`, `.dlz`, `.terx`, and `.hefi` files.
   - Browser-side audio alert when new datalogs are processed.

@@ -10,7 +10,7 @@ This field guide is designed for automotive tuners, calibrators, and dyno operat
 1. **Copy `Holley_EFI_Copilot.exe`** to your tuning laptop (desktop or any folder, or run directly from Google Drive / USB stick).
 2. **Double-click `Holley_EFI_Copilot.exe`**.
    - No Python installation, virtual environments, or batch files required.
-   - The app automatically launches the local server, creates persistent diagnostic logs (`logs/holley_copilot.log`), and opens your default web browser to `http://localhost:8420`.
+   - The app automatically launches the local server, creates persistent diagnostic logs (`logs/holley_copilot.log`), and opens the native desktop Studio window (or your web browser at `http://localhost:8420` when launched with `--browser`).
    - Toggle between **`⚡ Live Dash`** (high-contrast digital instrumentation HUD) and **`🎯 Tuning Studio`** (dual-panel AI Calibration & 16×16 VE Optimizer) using the top header buttons.
    - The **Zero-Touch Auto-Pilot File Watcher** immediately begins monitoring your default Holley datalog and tune folders.
 3. **Set your Google Gemini API Key** (optional, recommended for live AI commentary):

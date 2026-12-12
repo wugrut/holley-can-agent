@@ -1,9 +1,9 @@
 # AI Architecture & Calibration Reasoning Specification
-### Google Gemini 2.5 Agentic Calibration Co-Driver for Holley EFI
+### Google Gemini 4 Agentic Calibration Co-Driver for Holley EFI
 
 **System:** Holley EFI Intelligence Copilot  
 **Tier:** Agentic AI Reasoning & Calibration Decision-Support  
-**Backend:** Official `google-genai` SDK (`gemini-2.5-flash` / `gemini-2.5-pro`) + Deterministic Fallback  
+**Backend:** Official `google-genai` SDK (`gemini-4-hydrogen` / `gemini-4-neon` / `gemini-4-carbon` / `gemini-3.8-flash`) + Deterministic Fallback  
 **Vehicle:** 1980 Ford Fairmont 4.8L Turbo LS + GM 4L80E  
 
 ---
@@ -27,9 +27,9 @@
                                 │ Typed Python Tool Execution
                                 ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│               GEMINI 2.5 AGENTIC REASONING ENGINE                       │
+│               GEMINI 4 AGENTIC REASONING ENGINE                         │
 │                                                                         │
-│   [ Google GenAI SDK (Client) ] ── Gemini 2.5 Flash / Pro               │
+│   [ Google GenAI SDK (Client) ] ── Gemini 4 Hydrogen/Neon/Carbon        │
 │                               ▲                                         │
 │                               ▼                                         │
 │                 [ Grounded Domain Tools ]                               │
