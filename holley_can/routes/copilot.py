@@ -101,11 +101,11 @@ def register(app: FastAPI, ctx) -> None:
         """Returns recommended questions for quick chip prompts."""
         return {
             "suggestions": [
-                "Audit my fuel pressure: is it rising 1:1 with boost to 58 PSI base?",
+                "Audit my fuel pressure: is rail differential tracking 1:1 with manifold pressure?",
                 "Analyze my last WOT datalog pull and check AFR safety margin",
                 "Generate a 16x16 VE table correction with learn trims folded in",
-                "Why is my idle hunting or surging around 900 RPM?",
-                "Check transbrake staging stability (3000-3200 RPM @ 0-5° BTDC)",
-                "Did the 4L80E converter slip excessively under boost?",
+                "Audit idle stability, IAC position, and vacuum/fueling consistency",
+                "Check launch / transbrake staging RPM, timing retard, and boost stability",
+                "Audit transmission shifts and torque converter slip under WOT load",
             ]
         }

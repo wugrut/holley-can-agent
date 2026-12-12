@@ -21,7 +21,7 @@ const WELCOME_MSG: ChatMessage = {
   author: "GEMINI EFI INTELLIGENCE COPILOT",
   time: "Ready",
   content:
-    "Welcome! I'm your AI Calibration Co-Driver for your 1980 Ford Fairmont 4.8L Turbo LS (Sloppy Stage 2 Cam, VS Racing 78/75, 4L80E, 58 PSI Boost-Referenced Fuel System).\n\nClick any quick prompt above, ask a custom question, or drop a Holley .dl/.dlz datalog to begin.",
+    "Welcome! I'm your AI Calibration Co-Driver for Holley Terminator X / X MAX EFI systems.\n\nConnect your Holley USB-CAN cable, click any quick prompt above, select a cell or region on the 16×16 table, or drop a .dl/.dlz datalog to begin.",
 };
 
 function nowLabel(): string {

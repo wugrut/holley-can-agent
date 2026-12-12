@@ -22,7 +22,7 @@ import uvicorn
 
 logger = logging.getLogger("holley_can.desktop")
 
-DEFAULT_TITLE = "Holley EFI Intelligence Copilot — 1980 Fairmont Turbo LS"
+DEFAULT_TITLE = "Holley EFI Intelligence Copilot — Terminator X / X MAX"
 
 
 def is_desktop_available() -> bool:

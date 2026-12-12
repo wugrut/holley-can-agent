@@ -180,7 +180,7 @@ export function VeOptimizerPanel({
   const latest = matrix?.latest_scorecard;
   const activeTuneName = matrix?.loaded_terx_path
     ? matrix.loaded_terx_path.split(/[\\/]/).pop()
-    : "Default Turbo LS";
+    : "Default Base VE";
 
   const liveRpm = channels.rpm?.value;
   const liveMap = channels.map_kpa?.value;
@@ -601,8 +601,7 @@ export function VeOptimizerPanel({
         <div className="ve-safety-notice">
           <span className="shield">🛡️</span>
           <span>
-            Transients (|dTPS/dt| &gt; 25%/s) and cold ECT &lt; 160°F filtered out. 58 PSI Base +
-            1:1 Boost-Ref Protected.
+            Transients (|dTPS/dt| &gt; 25%/s), cold ECT, and high-IAT heat soak filtered out. Boost-referenced rail delta protected.
           </span>
         </div>
       </div>

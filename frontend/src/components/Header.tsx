@@ -50,7 +50,9 @@ export function Header({
             <span className="logo-icon">⚡</span>
             <div className="logo-text-group">
               <h1 className="logo-title">HOLLEY EFI COPILOT</h1>
-              <span className="logo-subtitle">1980 Ford Fairmont 4.8L Turbo LS • Terminator X MAX</span>
+              <span className="logo-subtitle">
+                {copilotStatus?.vehicle || "Holley Terminator X / X MAX • Calibration & Diagnostics Studio"}
+              </span>
             </div>
           </div>
         </div>

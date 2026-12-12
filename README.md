@@ -1,6 +1,6 @@
 # Holley EFI Intelligence Copilot
-### Agentic AI Calibration & Diagnostics Studio for Holley Terminator X / X MAX
-*Calibrated for the **1980 Ford Fairmont 4-Door "Boxtop" Turbo 4.8L LS + GM 4L80E** Platform*
+### Agentic AI Calibration, Live Telemetry & Diagnostics Studio for Holley Terminator X / X MAX
+*Universal companion for any Holley Terminator X or Terminator X MAX build — NA, Turbo, Supercharged, Pump Gas, or Flex-Fuel / E85*
 
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![Frontend: React + TypeScript](https://img.shields.io/badge/UI-React_%2B_TypeScript-61DAFB.svg)](https://react.dev/)
@@ -41,7 +41,7 @@
 
 ```
 ╔════════════════════════════════════════════════════════════════════════════════════════╗
-║ ⚡ HOLLEY EFI COPILOT   1980 Fairmont 4.8L Turbo LS   [⚡ Live Dash] [🎯 Tuning Studio] 🩺 ║
+║ ⚡ HOLLEY EFI COPILOT   Terminator X / X MAX Studio     [⚡ Live Dash] [🎯 Tuning Studio] 🩺 ║
 ╚════════════════════════════════════════════════════════════════════════════════════════╝
 
 MODE 1: ⚡ LIVE DIGITAL HUD (Cockpit & Trackside Instrumentation)
@@ -80,22 +80,30 @@ MODE 2: 🎯 TUNING STUDIO (Dual-Panel Calibration & VE Optimizer)
 
 ---
 
-## 🏎️ Target Vehicle Calibration Specification
+## 🏎️ Vehicle Profile Configuration (`config.yaml`)
 
-Every tool and reasoning prompt in the Copilot is grounded in the exact mechanical and electrical build parameters of the **1980 Ford Fairmont Turbo LS**:
+Holley EFI Intelligence Copilot works out of the box with **any** Holley Terminator X / X MAX vehicle. All safety thresholds, fuel pressure targets, gear/tire physics, and Gemini AI context are driven by the `vehicle:` section in [`config.yaml`](config.yaml):
 
-| Subsystem | Hardware & Calibration Parameter | Invariant / Diagnostic Rule |
+- **Fuel System**: Base rail pressure (e.g., `43.5 PSI` or `58.0 PSI` 1:1 boost-referenced), injector sizing, gasoline AFR or Lambda / Flex-Fuel E85.
+- **Engine & Induction**: Naturally aspirated, turbo, or supercharged; configurable RPM redline, coolant learning floor (`min_coolant_f`), and boost limits (pump gas vs. E85).
+- **Drivetrain**: Manual or electronic automatic (e.g., 4L80E / 4L60E) gear ratios, final drive ratio, and tire diameter for converter slip and speed calculations.
+- **Calibration Axes**: Automatically adopts the exact 16×16 MAP & RPM breakpoints from whatever `.terx` file you load.
+
+<details>
+<summary><strong>Example Build Profile (Included Reference Config: 1980 Ford Fairmont Turbo 4.8L LS)</strong></summary>
+
+The repository ships with a complete reference profile calibrated for a **1980 Ford Fairmont 4-Door "Boxtop" Turbo 4.8L LS + 4L80E** as a working example of how detailed you can make `config.yaml`:
+
+| Subsystem | Example Parameter | Diagnostic Rule |
 |:---|:---|:---|
-| **Vehicle** | 1980 Ford Fairmont 4-Door "Boxtop" (Fox body chassis) | ~3,300 lbs race weight |
-| **Engine** | GM 4.8L Gen III Iron Block LS (`LM7`/`LR4`) | 8 Cylinders, 293 ci displacement |
-| **Camshaft** | Elgin E-1840-P "Sloppy Stage 2" (`228°/230° @ .050"`, `.585"/.585"`, `112° LSA`) | PAC 1218 beehive springs; prone to low-manifold vacuum (~45–55 kPa idle) |
-| **Turbocharger** | VS Racing 78/75 cast turbo on Hooker BlackHeart manifold | 3" cold side FMIC, Pre-TB 50mm BOV, 3" electric cutout, NGK BR7EF plugs @ 0.022" |
-| **Fuel System** | Racetronix 420 LPH in-tank pump + Aeromotive mechanical regulator | **58.0 PSI Base Rail Pressure referenced 1:1 with boost** |
-| **Injectors** | Siemens Deka 80 lb/hr High-Z Injectors | Continental Flex Fuel sensor (E85 / 93 Octane / E40 blend) |
-| **Transmission** | GM 4L80E 4-speed automatic (TransGo HD2, Alto Red Eagle clutches) | **Yank 3600 RPM stall converter**, audited slip ratio across shifts |
-| **Staging / Launch** | 3rd-Gear Mechanical Bind-Up "Sloppy Transbrake" | Targets **3000–3200 RPM @ 0°–5° BTDC** on 2-step |
-| **Rear Axle** | Ford 8.8-inch SN95 rear axle (`3.73:1` ring & pinion) | 245/45R17 Drag Radials (~25.85" rolling diameter) |
-| **Safety Limits** | 12.0–15.0 PSI standard boost | **> 17.0 PSI pump gas blend cut**, **20.0 PSI max E85 boost**, **6,800 RPM redline** |
+| **Vehicle** | 1980 Ford Fairmont 4-Door "Boxtop" (Fox body) | ~3,300 lbs race weight |
+| **Engine & Cam** | GM 4.8L LS (`LM7`/`LR4`), Elgin E-1840-P Sloppy Stage 2 | Low idle vacuum (~45–55 kPa) |
+| **Turbocharger** | VS Racing 78/75 + 3" FMIC | Standard 12–15 PSI; 17 PSI pump cut; 20 PSI E85 max |
+| **Fuel System** | Racetronix 420 LPH + 58 PSI 1:1 boost-ref + Deka 80s + Flex Fuel | `P_fuel - P_boost ≈ 58.0 PSI` |
+| **Transmission** | GM 4L80E + Yank 3600 stall + 3rd-gear transbrake | Slip ratio audit + 3000–3200 RPM staging filter |
+| **Rear Axle** | Ford 8.8 (`3.73:1`), 245/45R17 (`25.85"` tire) | Used for turbine speed / converter slip math |
+
+</details>
 
 ---
 
@@ -123,9 +131,9 @@ Rather than hallucinating or guessing numbers, Gemini calls **grounded, determin
 - Pure Python reverse-engineered decompressor and parser for Holley `.dl` and `.dlz` files (Terminator X V3 2512-byte layout and Holley V6 4120-byte layout).
 - Extracts WOT pulls, peak boost, wideband AFR error against target AFR, minimum rail pressure, max injector duty cycle, and knock retard events.
 
-### 4. `audit_drivetrain_and_staging()` — 4L80E Slip & Transbrake
-- Audits Yank 3600 stall converter slip ratio across gear shifts.
-- Confirms 3rd-gear transbrake staging clamps engine speed to 3000–3200 RPM with timing retarded to 0°–5° BTDC.
+### 4. `audit_drivetrain_and_staging()` — Transmission Slip & Launch Staging
+- Audits automatic transmission gear progression and torque converter slip ratio across WOT shifts using the axle ratio, tire diameter, and gear ratios configured in `config.yaml`.
+- Detects launch / 2-step / transbrake staging intervals and excludes them from steady-state VE learning.
 
 ---
 

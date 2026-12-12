@@ -13,12 +13,12 @@ interface CopilotPanelProps {
 }
 
 const QUICK_PROMPTS = [
-  { icon: "⛽", label: "1:1 Fuel Pressure Delta", query: "Audit my fuel pressure: is it rising 1:1 with boost to 58 PSI base?" },
+  { icon: "⛽", label: "Fuel Pressure Tracking", query: "Audit my fuel pressure: is rail differential tracking 1:1 with manifold pressure?" },
   { icon: "📈", label: "WOT Pull & AFR Safety", query: "Analyze my last WOT datalog pull and check AFR safety margin" },
   { icon: "🎯", label: "16×16 VE Trim Map", query: "Generate a 16x16 VE table correction with learn trims folded in" },
-  { icon: "🔍", label: "Idle Stability (Cam)", query: "Why is my idle hunting or surging around 900 RPM?" },
-  { icon: "🏎️", label: "Transbrake Staging", query: "Check transbrake staging stability (3000-3200 RPM @ 0-5° BTDC)" },
-  { icon: "⚙️", label: "4L80E Converter Slip", query: "Did the 4L80E converter slip excessively under boost?" },
+  { icon: "🔍", label: "Idle Stability & IAC", query: "Audit idle stability, IAC position, and vacuum/fueling consistency" },
+  { icon: "🏎️", label: "Launch / 2-Step Staging", query: "Check launch / transbrake staging RPM, timing retard, and boost stability" },
+  { icon: "⚙️", label: "Drivetrain & Converter Slip", query: "Audit transmission shifts and torque converter slip under WOT load" },
 ];
 
 export function CopilotPanel({
@@ -175,7 +175,7 @@ export function CopilotPanel({
         </div>
         <div className="chat-form-footer">
           <span className="footer-safety">🛡️ Passive Calibration Decision-Support</span>
-          <span>Empirically Grounded in Fairmont Specs</span>
+          <span>Grounded in Active Vehicle Profile (config.yaml)</span>
         </div>
       </form>
     </section>

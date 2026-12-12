@@ -201,7 +201,7 @@ def create_app(
                     prompt += (
                         f"â€¢ Peak Boost: {scorecard.get('peak_boost_psig', 0):.1f} PSI @ {scorecard.get('peak_rpm', 0):.0f} RPM\n"
                         f"â€¢ Average AFR: {scorecard.get('avg_afr', 0):.2f} vs Target {scorecard.get('target_afr', 0):.2f} (Error: {scorecard.get('afr_error', 0):+.2f})\n"
-                        f"â€¢ Minimum Fuel Pressure: {scorecard.get('min_fuel_pressure_psi', 0):.1f} PSI (effective rail differential: {scorecard.get('min_differential_fuel_psi', 0):.1f} PSI vs 58 PSI target)\n"
+                        f"• Minimum Fuel Pressure: {scorecard.get('min_fuel_pressure_psi', 0):.1f} PSI (effective rail differential: {scorecard.get('min_differential_fuel_psi', 0):.1f} PSI vs {ve_optimizer.base_fuel_psi:.0f} PSI base target)\n"
                         f"â€¢ Max Injector Duty Cycle: {scorecard.get('max_injector_duty_pct', 0):.1f}%\n"
                     )
                     for a in scorecard.get("safety_alerts", []):
@@ -241,10 +241,13 @@ def create_app(
             tune_path = event.get("path")
             gemini_answer = None
             try:
+                spec = gemini_agent.vehicle_spec
+                limits = spec.get("limits", {})
                 prompt = (
                     f"AUTOMATED CALIBRATION AUDIT: A Holley tune file '{tune_name}' was just updated or loaded.\n"
-                    f"Audit this calibration against the 1980 Fairmont Turbo LS build: 58 PSI base mechanical rail (1:1 boost ref), "
-                    f"Siemens Deka 80s, 4L80E transbrake staging (3000-3200 RPM @ 0-5Â° BTDC), and standard boost limit of 15-17 PSI. "
+                    f"Audit this calibration against the configured vehicle profile ({spec.get('vehicle', 'Holley Terminator X')}, "
+                    f"{spec.get('engine', 'EFI engine')}, {limits.get('base_fuel_psi', 58.0):.0f} PSI base rail, "
+                    f"boost limit {limits.get('pump_blend_boost_cut_psi', 17.0):.0f} PSI, redline {limits.get('max_rpm', 6800):.0f} RPM). "
                     f"Highlight any critical safety settings or table limits the tuner should verify."
                 )
                 gemini_res = await gemini_agent.ask(question=prompt)

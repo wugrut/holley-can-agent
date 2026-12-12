@@ -9,7 +9,7 @@ export const DASH_PRESETS: Record<Exclude<PresetKey, "custom">, GaugeConfig[]> =
     { id: "d5", channel: "ignition_timing", label: "IGNITION TIMING", unit: "°", type: "stat", size: "normal", min: -5, max: 45 },
     { id: "d6", channel: "knock_retard", label: "KNOCK RETARD", unit: "°", type: "chart", size: "normal", min: 0, max: 10, warn: 1.5, danger: 3.0 },
     { id: "d7", channel: "coolant_temp", label: "COOLANT TEMP", unit: "°F", type: "stat", size: "normal", min: 100, max: 240, warn: 205, danger: 220 },
-    { id: "d8", channel: "trans_temp", label: "4L80E TRANS TEMP", unit: "°F", type: "stat", size: "normal", min: 100, max: 250, warn: 205, danger: 225 },
+    { id: "d8", channel: "trans_temp", label: "TRANS TEMP", unit: "°F", type: "stat", size: "normal", min: 100, max: 250, warn: 205, danger: 225 },
   ],
   street: [
     { id: "s1", channel: "rpm", label: "ENGINE RPM", unit: "RPM", type: "dial", size: "normal", min: 0, max: 7000, warn: 6000, danger: 6600 },
