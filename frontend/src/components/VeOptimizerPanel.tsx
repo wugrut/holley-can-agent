@@ -1,9 +1,10 @@
-import { useRef, useState } from "react";
-import type { TerxCalibrationSummary, TuneRevision, VeCell, VeMatrixPayload } from "../types/api";
+import { useMemo, useRef, useState } from "react";
+import type { LiveChannel, TerxCalibrationSummary, TuneRevision, VeCell, VeMatrixPayload } from "../types/api";
 import { CellDetailModal } from "./CellDetailModal";
 
 interface VeOptimizerPanelProps {
   matrix: VeMatrixPayload | null;
+  channels: Record<string, LiveChannel>;
   includeLearn: boolean;
   terxList: TerxCalibrationSummary[];
   revisions: TuneRevision[];
@@ -16,6 +17,32 @@ interface VeOptimizerPanelProps {
   onAskGemini: (prompt: string) => void;
 }
 
+function findBracketIndices(axis: number[], value: number): { nearest: number; lo: number; hi: number } {
+  if (axis.length === 0) return { nearest: -1, lo: -1, hi: -1 };
+  let nearest = 0;
+  let bestDist = Math.abs(axis[0] - value);
+  for (let i = 1; i < axis.length; i++) {
+    const d = Math.abs(axis[i] - value);
+    if (d < bestDist) {
+      bestDist = d;
+      nearest = i;
+    }
+  }
+  const ascending = axis.length < 2 || axis[axis.length - 1] >= axis[0];
+  let lo = nearest;
+  let hi = nearest;
+  for (let i = 0; i < axis.length - 1; i++) {
+    const a = axis[i];
+    const b = axis[i + 1];
+    if (ascending ? value >= a && value <= b : value <= a && value >= b) {
+      lo = i;
+      hi = i + 1;
+      break;
+    }
+  }
+  return { nearest, lo, hi };
+}
+
 function cellClass(cell: VeCell): string {
   if (cell.hits === 0) return "ve-cell empty";
   if (cell.confidence === "low") return "ve-cell low";
@@ -26,6 +53,7 @@ function cellClass(cell: VeCell): string {
 
 export function VeOptimizerPanel({
   matrix,
+  channels,
   includeLearn,
   terxList,
   revisions,
@@ -68,6 +96,33 @@ export function VeOptimizerPanel({
   const activeTuneName = matrix?.loaded_terx_path
     ? matrix.loaded_terx_path.split(/[\\/]/).pop()
     : "Default Turbo LS";
+
+  const liveRpm = channels.rpm?.value;
+  const liveMap = channels.map_kpa?.value;
+  const liveAfr = channels.afr_avg?.value;
+  const liveActive =
+    typeof liveRpm === "number" &&
+    typeof liveMap === "number" &&
+    Number.isFinite(liveRpm) &&
+    Number.isFinite(liveMap) &&
+    liveRpm > 50;
+
+  const liveTrace = useMemo(() => {
+    if (!liveActive || !matrix || !matrix.rows.length || !matrix.rpm_axis.length) {
+      return null;
+    }
+    const mapAxis = matrix.rows.map((r) => r.map_kpa);
+    const rpmIdx = findBracketIndices(matrix.rpm_axis, liveRpm!);
+    const mapIdx = findBracketIndices(mapAxis, liveMap!);
+    return {
+      rpmNearest: rpmIdx.nearest,
+      rpmLo: rpmIdx.lo,
+      rpmHi: rpmIdx.hi,
+      mapNearest: mapIdx.nearest,
+      mapLo: mapIdx.lo,
+      mapHi: mapIdx.hi,
+    };
+  }, [liveActive, liveRpm, liveMap, matrix]);
 
   return (
     <section className="panel optimizer-panel">
@@ -201,6 +256,11 @@ export function VeOptimizerPanel({
           <span className="scorecard-flag">🏁</span>
           <strong>CO-DRIVER POST-PULL VERDICT</strong>
           <span className="badge">{latest ? latest.verdict || "Analyzed" : "Waiting for Pull"}</span>
+          <span className={`live-trace-pill ${liveActive ? "active" : ""}`}>
+            {liveActive
+              ? `🟢 LIVE: ${Math.round(liveRpm!)} RPM • ${liveMap!.toFixed(0)} kPa${typeof liveAfr === "number" ? ` • ${liveAfr.toFixed(1)} AFR` : ""}`
+              : "⚪ LIVE TRACE IDLE"}
+          </span>
         </div>
         <div className="scorecard-details">
           {latest ? (
@@ -250,34 +310,53 @@ export function VeOptimizerPanel({
           <thead>
             <tr>
               <th>MAP \ RPM</th>
-              {(matrix?.rpm_axis || []).map((rpm) => (
-                <th key={rpm}>{rpm}</th>
+              {(matrix?.rpm_axis || []).map((rpm, rIdx) => (
+                <th
+                  key={rpm}
+                  className={liveTrace && liveTrace.rpmNearest === rIdx ? "ve-axis-live" : undefined}
+                >
+                  {rpm}
+                </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {(matrix?.rows || []).map((row) => (
+            {(matrix?.rows || []).map((row, mIdx) => (
               <tr key={row.map_kpa}>
-                <th>
+                <th className={liveTrace && liveTrace.mapNearest === mIdx ? "ve-axis-live" : undefined}>
                   {row.map_kpa}
                   {row.boost_psig > 0 ? ` (${row.boost_psig}p)` : ""}
                 </th>
-                {row.cells.map((cell) => (
-                  <td
-                    key={`${cell.map_kpa}-${cell.rpm}`}
-                    className={cellClass(cell)}
-                    onClick={() => setSelectedCell(cell)}
-                    title={`${cell.map_kpa} kPa @ ${cell.rpm} RPM | Hits: ${cell.hits} | Trim: ${cell.correction_pct >= 0 ? "+" : ""}${cell.correction_pct.toFixed(1)}%`}
-                  >
-                    <div className="ve-val">{cell.recommended_ve.toFixed(1)}</div>
-                    {cell.hits > 0 && (
-                      <div className="ve-delta">
-                        {cell.correction_pct >= 0 ? "+" : ""}
-                        {cell.correction_pct.toFixed(1)}%{cell.limited ? "▲" : ""}
-                      </div>
-                    )}
-                  </td>
-                ))}
+                {row.cells.map((cell, rIdx) => {
+                  const isPrimary =
+                    liveTrace !== null && liveTrace.mapNearest === mIdx && liveTrace.rpmNearest === rIdx;
+                  const isBracket =
+                    !isPrimary &&
+                    liveTrace !== null &&
+                    (mIdx === liveTrace.mapLo || mIdx === liveTrace.mapHi) &&
+                    (rIdx === liveTrace.rpmLo || rIdx === liveTrace.rpmHi);
+                  const liveCls = isPrimary
+                    ? " ve-cell-live-primary"
+                    : isBracket
+                    ? " ve-cell-live-bracket"
+                    : "";
+                  return (
+                    <td
+                      key={`${cell.map_kpa}-${cell.rpm}`}
+                      className={`${cellClass(cell)}${liveCls}`}
+                      onClick={() => setSelectedCell(cell)}
+                      title={`${cell.map_kpa} kPa @ ${cell.rpm} RPM | Hits: ${cell.hits} | Trim: ${cell.correction_pct >= 0 ? "+" : ""}${cell.correction_pct.toFixed(1)}%`}
+                    >
+                      <div className="ve-val">{cell.recommended_ve.toFixed(1)}</div>
+                      {cell.hits > 0 && (
+                        <div className="ve-delta">
+                          {cell.correction_pct >= 0 ? "+" : ""}
+                          {cell.correction_pct.toFixed(1)}%{cell.limited ? "▲" : ""}
+                        </div>
+                      )}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>

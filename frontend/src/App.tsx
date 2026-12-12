@@ -69,6 +69,17 @@ export function App() {
     },
   });
 
+  const liveRpm = channels.rpm?.value ?? 0;
+  const isEngineRunning = liveRpm > 400;
+
+  useEffect(() => {
+    if (!isEngineRunning) return;
+    const timer = window.setInterval(() => {
+      refreshMatrix(includeLearn).catch(() => {});
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [isEngineRunning, includeLearn, refreshMatrix]);
+
   useEffect(() => {
     const savedKey = localStorage.getItem("holley_gemini_api_key");
     const init = async () => {
@@ -172,6 +183,7 @@ export function App() {
           />
           <VeOptimizerPanel
             matrix={matrix}
+            channels={channels}
             includeLearn={includeLearn}
             terxList={terxList}
             revisions={revisions}
