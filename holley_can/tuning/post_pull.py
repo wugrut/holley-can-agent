@@ -146,6 +146,12 @@ class PostPullDetector:
         self._pull_samples: List[Dict[str, float]] = []
         self.recent_scorecards: List[Dict[str, Any]] = []
 
+    def update_vehicle_spec(self, vehicle_spec: Dict[str, Any]) -> None:
+        """Update active vehicle profile and base fuel pressure live."""
+        self.vehicle_spec = normalize_vehicle_spec(vehicle_spec)
+        spec_limits = self.vehicle_spec.get("limits", FAIRMONT_PLATFORM_SPEC["limits"])
+        self.base_fuel_psi = float(spec_limits.get("base_fuel_psi", self.base_fuel_psi))
+
     def on_snapshot(self, snap: Dict[str, float]) -> Optional[Dict[str, Any]]:
         tps = snap.get("tps", 0.0)
         rpm = snap.get("rpm", 0.0)

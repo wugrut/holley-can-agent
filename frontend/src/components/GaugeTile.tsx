@@ -5,6 +5,7 @@ interface GaugeTileProps {
   config: GaugeConfig;
   live?: LiveChannel;
   history: number[];
+  peak?: { min: number; max: number };
   editMode: boolean;
   onEdit: () => void;
   onDelete: () => void;
@@ -17,7 +18,7 @@ function formatVal(val: number | undefined): string {
   return val.toFixed(1);
 }
 
-export function GaugeTile({ config, live, history, editMode, onEdit, onDelete }: GaugeTileProps) {
+export function GaugeTile({ config, live, history, peak, editMode, onEdit, onDelete }: GaugeTileProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const value = live?.value;
   const span = Math.max(0.0001, config.max - config.min);
@@ -149,6 +150,13 @@ export function GaugeTile({ config, live, history, editMode, onEdit, onDelete }:
             <span className="gauge-unit">{config.unit}</span>
           </div>
           <canvas ref={canvasRef} width={260} height={64} className="gauge-sparkline" />
+        </div>
+      )}
+
+      {peak && (
+        <div className="gauge-peak-strip" title="Session Min / Peak Recall">
+          <span>MIN {formatVal(peak.min)}</span>
+          <span>PEAK {formatVal(peak.max)}</span>
         </div>
       )}
     </div>

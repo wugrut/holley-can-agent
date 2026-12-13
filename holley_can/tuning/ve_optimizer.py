@@ -165,6 +165,7 @@ class VETableOptimizer:
         self.loaded_terx_comment: Optional[str] = None
         self.loaded_terx_cal: Optional[TerxCalibration] = None
         self.custom_spark_table: Optional[List[List[float]]] = None
+        self.last_datalog_embedded_tune: Optional[str] = None
         self.lambda_samples: int = 0
 
         self.rpm_axis = list(RPM_AXIS)
@@ -206,6 +207,15 @@ class VETableOptimizer:
             table.append(row)
         return table
 
+    def update_vehicle_spec(self, vehicle_spec: Dict[str, Any]) -> None:
+        """Update active vehicle profile thresholds live without restarting the server."""
+        with self._lock:
+            self.vehicle_spec = normalize_vehicle_spec(vehicle_spec)
+            spec_limits = self.vehicle_spec.get("limits", FAIRMONT_PLATFORM_SPEC["limits"])
+            self.base_fuel_psi = float(spec_limits.get("base_fuel_psi", self.base_fuel_psi))
+            self.min_coolant_f = float(spec_limits.get("min_coolant_f", self.min_coolant_f))
+            self._invalidate_cache()
+
     def reset(self) -> None:
         with self._lock:
             self.grid = [[VECellAccumulator() for _ in range(16)] for _ in range(16)]
@@ -217,6 +227,7 @@ class VETableOptimizer:
             self.staging_rejected_samples = 0
             self.enrichment_rejected_samples = 0
             self.lambda_samples = 0
+            self.last_datalog_embedded_tune = None
             self._prev_ts = None
             self._prev_tps = None
             self._prev_map = None
@@ -659,6 +670,7 @@ class VETableOptimizer:
         """Parse an entire .dl or .dlz file and populate the 16x16 VE matrix."""
         parser = HolleyDatalogParser(file_path)
         rows = parser.parse_rows()
+        embedded_tune = (parser.format_info or {}).get("embedded_tune") or None
         new_name = Path(file_path).name
         with self._lock:
             if self.total_samples_ingested > 0 and self._loaded_name and self._loaded_name != new_name:
@@ -666,11 +678,13 @@ class VETableOptimizer:
             self._loaded_name = new_name
             self.reset()
             self.last_source = new_name
+            self.last_datalog_embedded_tune = embedded_tune
             for r in rows:
                 self._ingest_row_locked(r, allow_cold=False)
             if self.total_samples_ingested == 0 and rows:
                 self.reset()
                 self.last_source = f"{Path(file_path).name} (cold override)"
+                self.last_datalog_embedded_tune = embedded_tune
                 for r in rows:
                     self._ingest_row_locked(r, allow_cold=True)
             if self.total_samples_ingested > 0:
@@ -944,6 +958,23 @@ class VETableOptimizer:
             "\t".join(f"{c['correction_pct']:+.1f}" if c["correction_pct"] != 0.0 else "0.0" for c in row["cells"])
             for row in rows_out
         ]
+        tsv_spark_lines = (
+            [
+                "\t".join(f"{c['spark_deg']:.1f}" if c["spark_deg"] is not None else "0.0" for c in row["cells"])
+                for row in rows_out
+            ]
+            if spark_table is not None
+            else None
+        )
+
+        tune_mismatch_warning: Optional[str] = None
+        if self.loaded_terx_path and self.last_datalog_embedded_tune:
+            loaded_name = Path(self.loaded_terx_path).name
+            if loaded_name.lower() != Path(self.last_datalog_embedded_tune).name.lower():
+                tune_mismatch_warning = (
+                    f"Datalog '{self.last_source}' was recorded on '{self.last_datalog_embedded_tune}', "
+                    f"but '{loaded_name}' is currently loaded. Verify you are not double-applying trims."
+                )
 
         payload = {
             "platform": self.vehicle_spec.get("vehicle", FAIRMONT_PLATFORM_SPEC["vehicle"]),
@@ -987,10 +1018,13 @@ class VETableOptimizer:
             "map_axis_desc": list(reversed(self.map_axis)),
             "loaded_terx_path": self.loaded_terx_path,
             "loaded_terx_comment": self.loaded_terx_comment,
+            "last_datalog_embedded_tune": self.last_datalog_embedded_tune,
+            "tune_mismatch_warning": tune_mismatch_warning,
             "has_spark_table": spark_table is not None,
             "rows": rows_out,
             "holley_tsv_ve": "\r\n".join(tsv_ve_lines),
             "holley_tsv_correction_pct": "\r\n".join(tsv_corr_lines),
+            "holley_tsv_spark": "\r\n".join(tsv_spark_lines) if tsv_spark_lines is not None else None,
         }
         self._matrix_cache[cache_key] = payload
         return dict(payload)

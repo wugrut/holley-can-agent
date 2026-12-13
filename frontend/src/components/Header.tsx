@@ -11,6 +11,7 @@ interface HeaderProps {
   copilotStatus: CopilotStatusResponse | null;
   audioMuted: boolean;
   onToggleAudioMute: () => void;
+  onOpenProfile: () => void;
   onCopyDiagnostics: () => Promise<void>;
   onSaveApiKey: (key: string) => Promise<boolean>;
 }
@@ -22,6 +23,7 @@ export function Header({
   copilotStatus,
   audioMuted,
   onToggleAudioMute,
+  onOpenProfile,
   onCopyDiagnostics,
   onSaveApiKey,
 }: HeaderProps) {
@@ -164,6 +166,15 @@ export function Header({
           >
             <span className={`status-dot ${geminiActive ? "green" : ""}`} />
             <span>{geminiActive ? `AI: ${copilotStatus?.model || "Gemini 4"}` : "🔑 Set AI Key"}</span>
+          </button>
+
+          <button
+            type="button"
+            className="header-btn secondary-btn compact-header-btn"
+            onClick={onOpenProfile}
+            title="Edit Vehicle Profile, Base Fuel Pressure & Safety Limits"
+          >
+            <span>🏎️ Profile</span>
           </button>
 
           <button

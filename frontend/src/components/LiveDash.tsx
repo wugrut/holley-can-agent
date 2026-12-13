@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { DASH_PRESETS, loadCustomPreset, saveCustomPreset } from "../data/presets";
 import type {
   ChannelCatalogEntry,
@@ -26,9 +26,26 @@ const PRESET_TABS: Array<{ key: PresetKey; label: string }> = [
   { key: "custom", label: "⚙️ Custom" },
 ];
 
+const LIVE_DASH_PRESET_KEY = "holley_live_dash_preset";
+
+function readSavedPreset(): PresetKey {
+  try {
+    const raw = localStorage.getItem(LIVE_DASH_PRESET_KEY) as PresetKey | null;
+    if (raw && (raw === "custom" || raw in DASH_PRESETS)) return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return "drag";
+}
+
 export function LiveDash({ channels, historyRef, catalog, fps }: LiveDashProps) {
-  const [preset, setPreset] = useState<PresetKey>("drag");
-  const [gauges, setGauges] = useState<GaugeConfig[]>(() => DASH_PRESETS.drag);
+  const [preset, setPreset] = useState<PresetKey>(() => readSavedPreset());
+  const [gauges, setGauges] = useState<GaugeConfig[]>(() => {
+    const initial = readSavedPreset();
+    return initial === "custom" ? loadCustomPreset() : DASH_PRESETS[initial];
+  });
+  const [peakHold, setPeakHold] = useState(false);
+  const [peaks, setPeaks] = useState<Record<string, { min: number; max: number }>>({});
   const [editMode, setEditMode] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editIndex, setEditIndex] = useState<number>(-1);
@@ -44,9 +61,36 @@ export function LiveDash({ channels, historyRef, catalog, fps }: LiveDashProps) 
   const [formDanger, setFormDanger] = useState("");
   const [formTarget, setFormTarget] = useState("");
 
+  useEffect(() => {
+    const entries = Object.entries(channels);
+    if (entries.length === 0) return;
+    setPeaks((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const [name, ch] of entries) {
+        const v = ch?.value;
+        if (typeof v !== "number" || !Number.isFinite(v)) continue;
+        const cur = next[name];
+        if (!cur) {
+          next[name] = { min: v, max: v };
+          changed = true;
+        } else if (v < cur.min || v > cur.max) {
+          next[name] = { min: Math.min(cur.min, v), max: Math.max(cur.max, v) };
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [channels]);
+
   const selectPreset = (key: PresetKey) => {
     setPreset(key);
     setGauges(key === "custom" ? loadCustomPreset() : DASH_PRESETS[key]);
+    try {
+      localStorage.setItem(LIVE_DASH_PRESET_KEY, key);
+    } catch {
+      // ignore storage errors
+    }
   };
 
   const openAddModal = () => {
@@ -139,6 +183,24 @@ export function LiveDash({ channels, historyRef, catalog, fps }: LiveDashProps) 
         </div>
 
         <div className="dash-toolbar-right">
+          <button
+            type="button"
+            className={`header-btn secondary-btn ${peakHold ? "active-pill" : ""}`}
+            onClick={() => setPeakHold((v) => !v)}
+            title="Show session Min / Peak Recall values on every gauge tile"
+          >
+            <span>📈</span> <span>{peakHold ? "Peak Hold ON" : "Peak Hold"}</span>
+          </button>
+          {peakHold && (
+            <button
+              type="button"
+              className="header-btn icon-btn"
+              onClick={() => setPeaks({})}
+              title="Reset recorded Min / Peak values"
+            >
+              <span>↺</span>
+            </button>
+          )}
           <button type="button" className="header-btn secondary-btn" onClick={openAddModal}>
             <span>➕</span> <span>Add Gauge</span>
           </button>
@@ -155,6 +217,11 @@ export function LiveDash({ channels, historyRef, catalog, fps }: LiveDashProps) 
             onClick={() => {
               saveCustomPreset(gauges);
               setPreset("custom");
+              try {
+                localStorage.setItem(LIVE_DASH_PRESET_KEY, "custom");
+              } catch {
+                // ignore storage errors
+              }
             }}
           >
             <span>💾</span> <span>Save Custom</span>
@@ -188,6 +255,7 @@ export function LiveDash({ channels, historyRef, catalog, fps }: LiveDashProps) 
               config={g}
               live={channels[g.channel]}
               history={historyRef.current[g.channel] || []}
+              peak={peakHold ? peaks[g.channel] : undefined}
               editMode={editMode}
               onEdit={() => openEditModal(idx)}
               onDelete={() => setGauges((prev) => prev.filter((_, i) => i !== idx))}

@@ -164,7 +164,14 @@ export function VeOptimizerPanel({
     window.setTimeout(() => setToast(null), 2500);
   };
 
-  const copyText = async (text: string, label: string) => {
+  const copyText = async (text: string, label: string, requireCriticalConfirm = false) => {
+    if (requireCriticalConfirm && matrix?.safety_level === "critical") {
+      const ok = window.confirm(
+        "⚠️ CRITICAL SAFETY ALERT ACTIVE (lean under boost or fuel pressure collapse).\n\n" +
+          "Fix hardware/fuel delivery before applying VE trims. Copy table to clipboard anyway?"
+      );
+      if (!ok) return;
+    }
     await navigator.clipboard.writeText(text);
     showToast(`Copied ${label} to clipboard`);
   };
@@ -402,6 +409,12 @@ export function VeOptimizerPanel({
         </div>
       </div>
 
+      {matrix?.tune_mismatch_warning && (
+        <div className="tune-mismatch-banner" role="alert">
+          ⚠️ {matrix.tune_mismatch_warning}
+        </div>
+      )}
+
       {selectedCells.length >= 2 && (
         <div className="selection-action-bar">
           <span>
@@ -584,14 +597,24 @@ export function VeOptimizerPanel({
           >
             💾 Save .terx Tune
           </button>
-          <button
-            type="button"
-            className="header-btn secondary-btn"
-            disabled={!matrix?.holley_tsv_ve}
-            onClick={() => matrix && copyText(matrix.holley_tsv_ve, "16×16 Base VE (Ctrl+V)")}
-          >
-            📋 Copy VE (Ctrl+V)
-          </button>
+          {tableView === "spark" && matrix?.holley_tsv_spark ? (
+            <button
+              type="button"
+              className="header-btn secondary-btn"
+              onClick={() => matrix.holley_tsv_spark && copyText(matrix.holley_tsv_spark, "16×16 Base Spark (Ctrl+V)")}
+            >
+              📋 Copy Spark (Ctrl+V)
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="header-btn secondary-btn"
+              disabled={!matrix?.holley_tsv_ve}
+              onClick={() => matrix && copyText(matrix.holley_tsv_ve, "16×16 Base VE (Ctrl+V)", true)}
+            >
+              📋 Copy VE (Ctrl+V)
+            </button>
+          )}
           <button
             type="button"
             className="header-btn secondary-btn"

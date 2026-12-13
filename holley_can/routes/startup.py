@@ -81,9 +81,46 @@ def register(app: FastAPI, ctx) -> None:
 
     @app.post("/api/startup/apply_studio")
     async def apply_startup_to_studio(payload: StartupBuildRequest):
-        """Load the generated startup baseline directly into Tuning Studio's active 16x16 tables."""
+        """Load the generated startup baseline into Tuning Studio and sync active vehicle profile."""
+        from .profile import apply_vehicle_profile_live
+
         result = generate_startup_tune(payload.model_dump())
         spec = result["spec"]
+        summary = result["summary"]
+        is_boosted = spec["aspiration"] != "na" and float(spec["target_boost_psi"]) > 0.5
+        boost_cut = round(float(spec["target_boost_psi"]) + 3.0, 1) if is_boosted else 2.0
+
+        apply_vehicle_profile_live(
+            ctx,
+            {
+                "vehicle": spec["build_name"],
+                "engine": f"{summary['engine_label']} ({spec['displacement_cid']:.0f} CID, {spec['compression_ratio']:.1f}:1 CR)",
+                "camshaft": summary["cam_label"],
+                "turbo": (
+                    f"{spec['aspiration']} @ {spec['target_boost_psi']:.0f} PSI ({spec['map_sensor_bar']:.0f}-Bar MAP)"
+                    if is_boosted
+                    else "Naturally Aspirated"
+                ),
+                "fuel_system": (
+                    f"{spec['base_fuel_psi']:.1f} PSI Base ({'1:1 Boost-Ref' if spec['boost_referenced_fpr'] else 'Fixed'}) "
+                    f"+ {spec['injector_lb_hr']:.0f} lb/hr • {summary['fuel_label']}"
+                ),
+                "transmission": result["transmission_baseline"]["type"],
+                "rear_axle": f"{spec['rear_gear']:.2f}:1",
+                "final_drive_ratio": float(spec["rear_gear"]),
+                "tire_diameter_in": float(spec["tire_diameter_in"]),
+                "limits": {
+                    "base_fuel_psi": float(spec["base_fuel_psi"]),
+                    "standard_boost_min_psi": round(max(0.0, float(spec["target_boost_psi"]) - 4.0), 1),
+                    "standard_boost_max_psi": float(spec["target_boost_psi"]),
+                    "pump_blend_boost_cut_psi": boost_cut,
+                    "max_e85_boost_psi": round(boost_cut + 4.0, 1) if is_boosted else 2.0,
+                    "max_rpm": float(spec["redline_rpm"]),
+                },
+            },
+            persist_yaml=False,
+        )
+
         ve_optimizer.load_startup_baseline(
             map_axis=result["map_axis_asc"],
             rpm_axis=result["rpm_axis"],
@@ -94,7 +131,7 @@ def register(app: FastAPI, ctx) -> None:
         )
         return {
             "status": "success",
-            "message": f"Loaded startup baseline '{spec['build_name']}' into Tuning Studio.",
+            "message": f"Loaded startup baseline '{spec['build_name']}' into Tuning Studio and synced vehicle profile.",
             "startup": result,
             "matrix": matrix_with_context(include_learn=True),
         }

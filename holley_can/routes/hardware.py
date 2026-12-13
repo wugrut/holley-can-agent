@@ -4,6 +4,7 @@ Hardware diagnostics & transceiver management routes.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import sys
@@ -35,7 +36,7 @@ def register(app: FastAPI, ctx) -> None:
         lock_info = {"locked": False, "processes": []}
         try:
             from app.hardware.detection import check_holley_software_lock
-            lock_info = check_holley_software_lock()
+            lock_info = await asyncio.to_thread(check_holley_software_lock)
         except Exception:
             pass
         return {
@@ -55,8 +56,9 @@ def register(app: FastAPI, ctx) -> None:
         adapters: list[dict[str, Any]] = []
         try:
             from app.hardware.detection import check_holley_software_lock, discover_available_adapters
-            lock_info = check_holley_software_lock()
-            adapters = discover_available_adapters()
+            lock_info, adapters = await asyncio.to_thread(
+                lambda: (check_holley_software_lock(), discover_available_adapters())
+            )
         except Exception as e:
             adapters = [{"error": str(e)}]
 
@@ -99,7 +101,7 @@ def register(app: FastAPI, ctx) -> None:
         """Scans the host system for physical and virtual CAN hardware interfaces."""
         try:
             from app.hardware.detection import discover_available_adapters
-            detected = discover_available_adapters()
+            detected = await asyncio.to_thread(discover_available_adapters)
         except Exception as e:
             detected = [{"adapter_type": "unknown", "name": f"Scan error: {e}", "available": False}]
 
@@ -154,7 +156,7 @@ def register(app: FastAPI, ctx) -> None:
             err_msg = str(e)
             try:
                 from app.hardware.detection import check_holley_software_lock
-                lock_info = check_holley_software_lock()
+                lock_info = await asyncio.to_thread(check_holley_software_lock)
                 if lock_info["locked"]:
                     err_msg = f"{err_msg} — {lock_info['hint']}"
             except Exception:

@@ -133,6 +133,15 @@ class GeminiAgent:
                 logger.warning("Could not initialize Gemini Client: %s", e)
                 self._client = None
 
+    def update_vehicle_spec(self, vehicle_spec: Dict[str, Any]) -> Dict[str, Any]:
+        """Update the grounded vehicle profile used by Gemini prompts and offline fallback."""
+        self.vehicle_spec = normalize_vehicle_spec(vehicle_spec)
+        if hasattr(self.offline_service, "vehicle_name"):
+            self.offline_service.vehicle_name = self.vehicle_spec.get(
+                "vehicle", "Holley Terminator X / X MAX EFI"
+            )
+        return self.vehicle_spec
+
     def set_api_key(self, api_key: str) -> bool:
         """Dynamically update the Gemini API key from UI settings."""
         api_key = api_key.strip()

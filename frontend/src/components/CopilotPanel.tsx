@@ -6,6 +6,7 @@ interface CopilotPanelProps {
   messages: ChatMessage[];
   model: string;
   activeLogName: string | null;
+  profileLabel?: string | null;
   asking: boolean;
   onModelChange: (model: string) => void;
   onClearChat: () => void;
@@ -26,6 +27,7 @@ export function CopilotPanel({
   messages,
   model,
   activeLogName,
+  profileLabel,
   asking,
   onModelChange,
   onClearChat,
@@ -179,7 +181,7 @@ export function CopilotPanel({
         </div>
         <div className="chat-form-footer">
           <span className="footer-safety">🛡️ Read-Only Advisory (Never Flashes ECU)</span>
-          <span>Profile: config.yaml</span>
+          <span>Profile: {profileLabel || "config.yaml"}</span>
         </div>
       </form>
     </section>

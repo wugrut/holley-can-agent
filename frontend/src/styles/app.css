@@ -2762,3 +2762,30 @@ body {
   border: 1px solid rgba(225, 29, 42, 0.45);
   color: #fecaca;
 }
+
+.tune-mismatch-banner {
+  margin: 0 12px 6px 12px;
+  padding: 7px 12px;
+  border-radius: 7px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  color: #fde68a;
+  font-size: 0.77rem;
+  line-height: 1.4;
+}
+
+.gauge-peak-strip {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.69rem;
+  color: #9ca3af;
+}
+
+.gauge-peak-strip span:last-child {
+  color: #fca5a5;
+  font-weight: 700;
+}

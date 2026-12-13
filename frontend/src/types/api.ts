@@ -199,9 +199,13 @@ export interface VeMatrixPayload {
   map_axis_desc: number[];
   loaded_terx_path: string | null;
   loaded_terx_comment: string | null;
+  last_datalog_embedded_tune?: string | null;
+  tune_mismatch_warning?: string | null;
+  base_fuel_psi?: number;
   rows: VeMatrixRow[];
   holley_tsv_ve: string;
   holley_tsv_correction_pct: string;
+  holley_tsv_spark?: string | null;
   scorecards?: PullScorecard[];
   latest_scorecard?: PullScorecard | null;
   pull_comparison?: PullComparison | null;
@@ -398,4 +402,28 @@ export interface StartupTuneResponse {
     items: string[];
   }>;
   first_fire_steps: string[];
+}
+
+export interface VehicleProfileLimits {
+  base_fuel_psi: number;
+  standard_boost_min_psi: number;
+  standard_boost_max_psi: number;
+  pump_blend_boost_cut_psi: number;
+  max_e85_boost_psi: number;
+  max_rpm: number;
+  min_coolant_f: number;
+}
+
+export interface VehicleProfileData {
+  vehicle: string;
+  engine: string;
+  camshaft: string;
+  turbo: string;
+  ignition: string;
+  fuel_system: string;
+  transmission: string;
+  rear_axle: string;
+  final_drive_ratio: number;
+  tire_diameter_in: number;
+  limits: VehicleProfileLimits;
 }

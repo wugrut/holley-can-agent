@@ -10,6 +10,7 @@ import type {
   TerxDiscoverResponse,
   TuneRevision,
   VeMatrixPayload,
+  VehicleProfileData,
 } from "../types/api";
 
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
@@ -241,5 +242,23 @@ export const api = {
     const match = disp.match(/filename="?([^"]+)"?/i);
     const filename = match ? match[1] : "holley_startup_guide.html";
     return { blob: await res.blob(), filename };
+  },
+
+  getVehicleProfile() {
+    return jsonFetch<{ status: string; profile: VehicleProfileData; config_path: string }>("/api/profile");
+  },
+
+  saveVehicleProfile(profile: VehicleProfileData, saveToConfig = true) {
+    return jsonFetch<{
+      status: string;
+      message: string;
+      profile: VehicleProfileData;
+      saved_config_path?: string | null;
+      matrix?: VeMatrixPayload;
+    }>("/api/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...profile, save_to_config: saveToConfig }),
+    });
   },
 };

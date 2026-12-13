@@ -6,7 +6,7 @@
 [![Frontend: React + TypeScript](https://img.shields.io/badge/UI-React_%2B_TypeScript-61DAFB.svg)](https://react.dev/)
 [![Google GenAI: Gemini 4](https://img.shields.io/badge/AI-Google_Gemini_4-4285F4.svg)](https://aistudio.google.com/)
 [![Executable: Standalone .EXE](https://img.shields.io/badge/Windows-Native_Desktop_.EXE-00e676.svg)]()
-[![Tests: 163 Passing](https://img.shields.io/badge/Tests-163%2F163_Passing-brightgreen.svg)]()
+[![Tests: 166 Passing](https://img.shields.io/badge/Tests-166%2F166_Passing-brightgreen.svg)]()
 
 ---
 
@@ -139,7 +139,7 @@ pytest -q
 
 ```text
 All checks passed!
-163 passed in 6.20s
+166 passed in 5.68s
 ```
 
 ---

@@ -6,6 +6,7 @@ import { LiveDash } from "./components/LiveDash";
 import { SafetyBanner } from "./components/SafetyBanner";
 import { StartupTunePanel } from "./components/StartupTunePanel";
 import { TunePickerModal } from "./components/TunePickerModal";
+import { VehicleProfileModal } from "./components/VehicleProfileModal";
 import { VeOptimizerPanel } from "./components/VeOptimizerPanel";
 import { useTelemetrySocket } from "./hooks/useTelemetrySocket";
 import { api } from "./services/api";
@@ -71,6 +72,7 @@ export function App() {
   const [autosaveInfo, setAutosaveInfo] = useState<{ available: boolean; last_source?: string; total_samples?: number } | null>(null);
   const [tunePickerOpen, setTunePickerOpen] = useState(false);
   const [tunePickerIsStartup, setTunePickerIsStartup] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [promptOnStartup, setPromptOnStartup] = useState<boolean>(() => readPromptOnStartup());
   const [recentTunePaths, setRecentTunePaths] = useState<string[]>(() => readRecentTunes());
 
@@ -294,6 +296,7 @@ export function App() {
           setAudioMutedState(next);
           setAudioMuted(next);
         }}
+        onOpenProfile={() => setProfileOpen(true)}
         onCopyDiagnostics={async () => {
           const res = await api.getDiagnosticsLog();
           await navigator.clipboard.writeText(res.text_report);
@@ -347,6 +350,11 @@ export function App() {
             messages={messages}
             model={copilotStatus?.model || "gemini-4-hydrogen"}
             activeLogName={activeLogName}
+            profileLabel={
+              matrix?.platform
+                ? `${matrix.platform}${matrix.base_fuel_psi ? ` • ${matrix.base_fuel_psi} PSI` : ""}`
+                : copilotStatus?.vehicle
+            }
             asking={asking}
             onModelChange={async (model) => {
               await api.setCopilotModel(model);
@@ -399,13 +407,15 @@ export function App() {
       ) : mode === "startup-tune" ? (
         <StartupTunePanel
           activeTerxPath={matrix?.loaded_terx_path ?? null}
-          onAppliedToStudio={(nextMatrix, label) => {
+          onAppliedToStudio={async (nextMatrix, label) => {
             setMatrix(nextMatrix);
             if (nextMatrix.tune_history) setRevisions(nextMatrix.tune_history);
+            const status = await api.getCopilotStatus().catch(() => null);
+            if (status) setCopilotStatus(status);
             appendMessage(
               "assistant",
               "STARTUP TUNE LOADED",
-              `Loaded safe-start baseline **${label}** (16×16 Base Fuel VE & Base Spark Timing) into Tuning Studio. Connect your Holley USB-CAN cable or log a gentle warmup run to start trimming cells.`
+              `Loaded safe-start baseline **${label}** (16×16 Base Fuel VE & Base Spark Timing) into Tuning Studio and synced vehicle limits. Connect your Holley USB-CAN cable or log a gentle warmup run to start trimming cells.`
             );
             setMode("tuning");
           }}
@@ -439,6 +449,21 @@ export function App() {
         onRefreshList={handleRefreshTerxList}
         onOpenStartupBuilder={() => setMode("startup-tune")}
         onClose={() => setTunePickerOpen(false)}
+      />
+
+      <VehicleProfileModal
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        onSaved={async (profile, nextMatrix, msg) => {
+          if (nextMatrix) setMatrix(nextMatrix);
+          const status = await api.getCopilotStatus().catch(() => null);
+          if (status) setCopilotStatus(status);
+          appendMessage(
+            "assistant",
+            "VEHICLE PROFILE UPDATED",
+            msg || `Active vehicle profile updated to **${profile.vehicle}** (${profile.limits.base_fuel_psi} PSI base rail).`
+          );
+        }}
       />
 
       <LiveAlertToasts

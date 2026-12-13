@@ -4,6 +4,7 @@ Datalog discovery/analysis and 16x16 VE optimizer routes.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 from typing import Optional
@@ -29,7 +30,7 @@ def register(app: FastAPI, ctx) -> None:
     async def discover_datalogs():
         """Scans Documents/Holley for local .dl, .dlz, and .terx files."""
         from ..dl_parser import discover_local_holley_files
-        return discover_local_holley_files()
+        return await asyncio.to_thread(discover_local_holley_files)
 
     @app.post("/api/datalogs/analyze")
     async def analyze_datalog_endpoint(payload: Optional[dict] = None):
@@ -44,7 +45,7 @@ def register(app: FastAPI, ctx) -> None:
         row_index = int((payload or {}).get("row_index", -1))
 
         if not file_path:
-            found = discover_local_holley_files()
+            found = await asyncio.to_thread(discover_local_holley_files)
             if not found["datalogs"]:
                 return {"status": "error", "message": "No .dl or .dlz files found on disk."}
             file_path = found["datalogs"][0]["path"]
@@ -52,11 +53,15 @@ def register(app: FastAPI, ctx) -> None:
             file_path = str(validate_allowed_path(file_path, (".dl", ".dlz", ".csv"), extra_allowed_dirs))
 
         try:
-            parser = HolleyDatalogParser(file_path)
-            summary = parser.summarize()
-            ve_optimizer.ingest_datalog(file_path)
-            if inject_to_live and hasattr(listener, "inject_decoded_frames"):
-                frames = parser.to_decoded_frames(row_index=row_index)
+            def _run_parse():
+                parser = HolleyDatalogParser(file_path)
+                summary = parser.summarize()
+                ve_optimizer.ingest_datalog(file_path)
+                frames = parser.to_decoded_frames(row_index=row_index) if inject_to_live else []
+                return summary, frames
+
+            summary, frames = await asyncio.to_thread(_run_parse)
+            if inject_to_live and frames and hasattr(listener, "inject_decoded_frames"):
                 await listener.inject_decoded_frames(frames)
                 summary["injected_channels"] = len(frames)
             return {"status": "success", "summary": summary}
@@ -83,13 +88,11 @@ def register(app: FastAPI, ctx) -> None:
     @app.post("/api/optimizer/ingest_datalog")
     async def optimizer_ingest_datalog(payload: Optional[dict] = None):
         """Loads a .dl or .dlz datalog (or latest log in Documents/Holley) into the 16x16 VE Optimizer."""
-        from ..dl_parser import discover_local_holley_files
-
-        from ..dl_parser import HolleyDatalogParser
+        from ..dl_parser import HolleyDatalogParser, discover_local_holley_files
 
         file_path = (payload or {}).get("path")
         if not file_path:
-            found = discover_local_holley_files()
+            found = await asyncio.to_thread(discover_local_holley_files)
             if not found["datalogs"]:
                 return {"status": "error", "message": "No .dl or .dlz datalog files found in Documents/Holley."}
             file_path = found["datalogs"][0]["path"]
@@ -97,10 +100,13 @@ def register(app: FastAPI, ctx) -> None:
             file_path = str(validate_allowed_path(file_path, (".dl", ".dlz", ".csv"), extra_allowed_dirs))
 
         try:
-            handoff_watcher._ingest_file(file_path)
-            parser = HolleyDatalogParser(file_path)
+            def _ingest():
+                handoff_watcher._ingest_file(file_path)
+                return HolleyDatalogParser(file_path).to_decoded_frames()
+
+            frames = await asyncio.to_thread(_ingest)
             if hasattr(listener, "inject_decoded_frames"):
-                await listener.inject_decoded_frames(parser.to_decoded_frames())
+                await listener.inject_decoded_frames(frames)
             matrix = matrix_with_context()
             matrix["handoff_mode"] = handoff_watcher.handoff_mode
             return {"status": "success", "matrix": matrix}
@@ -116,14 +122,17 @@ def register(app: FastAPI, ctx) -> None:
         upload_dir.mkdir(parents=True, exist_ok=True)
         dest_path = upload_dir / safe_name
         content = await file.read()
-        with open(dest_path, "wb") as f:
-            f.write(content)
 
-        try:
+        def _write_and_ingest():
+            dest_path.write_bytes(content)
             from ..dl_parser import HolleyDatalogParser
             parser = HolleyDatalogParser(str(dest_path))
             summary = parser.summarize()
             handoff_watcher._ingest_file(str(dest_path))
+            return summary
+
+        try:
+            summary = await asyncio.to_thread(_write_and_ingest)
             matrix = matrix_with_context()
             return {
                 "status": "success",
