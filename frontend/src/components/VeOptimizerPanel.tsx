@@ -545,6 +545,7 @@ export function VeOptimizerPanel({
                           {cell.knock_deg > 0 && (
                             <div className="ve-delta" style={{ color: "#ff4d6d" }}>
                               -{cell.knock_deg.toFixed(1)}°K
+                              {cell.suggested_spark_pull_deg ? ` (pull ${cell.suggested_spark_pull_deg}°)` : ""}
                             </div>
                           )}
                         </>
@@ -597,6 +598,15 @@ export function VeOptimizerPanel({
           >
             📋 Copy % Trims
           </button>
+          <a
+            href="/api/session/export_report"
+            download="holley_session_report.html"
+            className="header-btn secondary-btn"
+            style={{ textDecoration: "none" }}
+            title="Download standalone HTML session tuning report"
+          >
+            📄 Export Report
+          </a>
         </div>
         <div className="ve-safety-notice">
           <span className="shield">🛡️</span>

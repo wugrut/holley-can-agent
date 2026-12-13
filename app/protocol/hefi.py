@@ -9,7 +9,7 @@ from typing import List, Optional
 
 from app.can.frame import RawCANFrame
 from app.protocol.base import ProtocolDecoder
-from app.protocol.registry import VERIFIED_CHANNELS, ChannelDef, UnknownChannelTracker
+from app.protocol.registry import VERIFIED_CHANNELS, UnknownChannelTracker
 from app.telemetry.quality import SignalQuality
 from app.telemetry.signals import TelemetrySignal
 from app.telemetry.validator import SignalValidator

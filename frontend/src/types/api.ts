@@ -48,6 +48,19 @@ export interface CopilotAskResponse {
   engine?: string;
   model?: string;
   tools_used?: string[];
+  fallback_reason?: string | null;
+}
+
+export interface LiveAlert {
+  id: string;
+  alert_type: string;
+  severity: "info" | "warning" | "critical";
+  channel?: string;
+  message: string;
+  value?: number;
+  threshold?: number;
+  timestamp: number;
+  active?: boolean;
 }
 
 export interface SafetyAlert {
@@ -115,6 +128,7 @@ export interface VeCell {
   diff_fuel_psi?: number | null;
   knock_deg: number;
   spark_deg?: number | null;
+  suggested_spark_pull_deg?: number;
 }
 
 export interface VeMatrixRow {

@@ -12,7 +12,6 @@ import pytest
 from holley_can.protocol import (
     CHANNEL_MAP,
     CHANNEL_BY_NAME,
-    DecodedFrame,
     ChannelCategory,
     decode_frame,
     decode_payload,

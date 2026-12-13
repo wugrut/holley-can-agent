@@ -5,7 +5,7 @@ Raw CAN frame representations and validation.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)

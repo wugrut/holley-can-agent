@@ -158,3 +158,73 @@ def register(app: FastAPI, ctx) -> None:
         if res is None:
             return {"status": "error", "message": f"Revision {rev_id} not found"}
         return {"status": "success", "matrix": matrix_with_context()}
+
+    @app.get("/api/optimizer/autosave_status")
+    async def optimizer_autosave_status():
+        """Checks whether a previous VE tuning session autosave exists on disk."""
+        import json
+
+        p = Path("./data/ve_session_autosave.json")
+        if not p.exists():
+            return {"available": False}
+        try:
+            meta = json.loads(p.read_text(encoding="utf-8"))
+            return {
+                "available": True,
+                "saved_at": meta.get("saved_at"),
+                "last_source": meta.get("last_source"),
+                "total_samples": meta.get("total_samples_ingested", 0),
+            }
+        except Exception:
+            return {"available": False}
+
+    @app.post("/api/optimizer/restore_autosave")
+    async def optimizer_restore_autosave():
+        """Restores the last autosaved VE tuning session."""
+        ok = ve_optimizer.load_state()
+        if not ok:
+            return {"status": "error", "message": "No autosaved session found."}
+        return {"status": "success", "matrix": matrix_with_context()}
+
+    @app.get("/api/session/export_report")
+    async def export_session_report():
+        """Generates a standalone HTML tuning & diagnostics summary report for the active session."""
+        from fastapi.responses import HTMLResponse
+
+        payload = matrix_with_context(include_learn=True)
+        cards = payload.get("scorecards") or []
+        latest = payload.get("latest_scorecard")
+        lines = [
+            "<!DOCTYPE html><html><head><meta charset='utf-8'>",
+            "<title>Holley EFI Copilot — Session Report</title>",
+            "<style>body{font-family:system-ui,sans-serif;background:#0b0f14;color:#e2e8f0;padding:24px;max-width:1100px;margin:auto}h1,h2{color:#00e5ff}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #334155;padding:4px 6px;text-align:right}.warn{color:#ffbe0b}.crit{color:#ff4d6d}</style>",
+            "</head><body>",
+            "<h1>Holley EFI Copilot — Session Report</h1>",
+            f"<p><strong>Vehicle:</strong> {payload.get('platform')} &nbsp;|&nbsp; <strong>Engine:</strong> {payload.get('engine')}</p>",
+            f"<p><strong>Source:</strong> {payload.get('last_source')} &nbsp;|&nbsp; <strong>Steady Samples:</strong> {payload.get('total_samples')} &nbsp;|&nbsp; <strong>Cells Populated:</strong> {payload.get('cells_populated')} / 256</p>",
+        ]
+        if latest:
+            lines.append("<h2>Latest WOT Pull Scorecard</h2>")
+            lines.append(f"<p>{latest.get('verdict', '')}</p>")
+            alerts = latest.get("safety_alerts") or []
+            if alerts:
+                lines.append("<ul>")
+                for a in alerts:
+                    cls = "crit" if a.get("level") == "critical" else "warn"
+                    lines.append(f"<li class='{cls}'><strong>{a.get('level','').upper()}:</strong> {a.get('message','')}</li>")
+                lines.append("</ul>")
+        lines.append(f"<h2>16x16 Recommended VE Table (Recent Pulls: {len(cards)})</h2><table><thead><tr><th>MAP\\RPM</th>")
+        for rpm in payload.get("rpm_axis", []):
+            lines.append(f"<th>{rpm}</th>")
+        lines.append("</tr></thead><tbody>")
+        for row in payload.get("rows", []):
+            lines.append(f"<tr><th>{row['map_kpa']}</th>")
+            for c in row["cells"]:
+                delta = f" ({c['correction_pct']:+.1f}%)" if c.get("hits", 0) > 0 else ""
+                lines.append(f"<td>{c['recommended_ve']:.1f}{delta}</td>")
+            lines.append("</tr>")
+        lines.append("</tbody></table></body></html>")
+        return HTMLResponse(
+            content="\n".join(lines),
+            headers={"Content-Disposition": "attachment; filename=holley_session_report.html"},
+        )

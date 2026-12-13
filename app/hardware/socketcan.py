@@ -5,7 +5,6 @@ Native Linux SocketCAN adapter with kernel buffering and link state monitoring.
 from __future__ import annotations
 
 import logging
-from typing import Optional
 
 from app.hardware.interface import ConnectionState, ConnectionStatus
 from app.hardware.usb_can import UsbCanAdapter

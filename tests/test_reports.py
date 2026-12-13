@@ -3,7 +3,6 @@ Unit tests for ReportGenerator and HealthScores.
 """
 
 import time
-import pytest
 
 from app.diagnostics.finding import DiagnosticEvidenceItem, StructuredDiagnostic
 from app.reports.generator import HealthScores, ReportGenerator

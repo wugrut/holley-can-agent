@@ -14,7 +14,6 @@ from unittest.mock import patch
 import pytest
 
 from app.can.frame import RawCANFrame
-from app.events.detector import EventDetector
 from app.hardware.detection import discover_available_adapters
 from app.hardware.holley_usbcan import (
     CMD_MONITOR_RLE,
@@ -24,11 +23,7 @@ from app.hardware.holley_usbcan import (
     USBC_MAGIC,
     V3_MONITOR_RECORD_SIZE,
     HolleyUsbCanAdapter,
-    build_holley_ecu_claim_packet,
-    build_holley_monitor_poll_packets,
-    build_holley_node_announcement_packet,
     build_usbc_packet,
-    decode_holley_rpc_monitor_payload,
     parse_holley_can_packet,
 )
 from app.hardware.interface import ConnectionState
@@ -147,7 +142,6 @@ class TestHolleyUsbCanParser:
 
     def test_raw_can_frame_rejects_raw_undecoded_words(self) -> None:
         """RawCANFrame strictly enforces 29-bit boundary and rejects raw microcontroller words."""
-        import pytest
         with pytest.raises(ValueError, match="exceeds 29-bit boundary"):
             RawCANFrame(
                 timestamp=100.0,

@@ -2,7 +2,6 @@
 Unit tests for the HefiProtocolDecoder and protocol registry.
 """
 
-import struct
 import time
 import pytest
 
@@ -10,11 +9,7 @@ from app.can.frame import RawCANFrame
 from app.hardware.simulator import make_hefi_can_id, pack_payload
 from app.protocol.hefi import (
     HefiProtocolDecoder,
-    extract_channel_index,
-    extract_ecu_serial,
-    is_hefi_broadcast,
 )
-from app.protocol.registry import VERIFIED_CHANNELS
 
 
 class TestHefiProtocolDecoder:

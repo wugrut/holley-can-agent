@@ -126,7 +126,29 @@ def run_dashboard_server(
             background_color="#0b0f14",
         )
         webview.start()
+    except Exception as exc:
+        # WebView2 runtime missing or GUI init failed: fall back gracefully to system browser
+        logger.warning(
+            "Native desktop window failed (%s); falling back to system browser at %s",
+            exc,
+            base_url,
+        )
+        webbrowser.open(base_url)
+        try:
+            server_thread.join()
+        except KeyboardInterrupt:
+            pass
     finally:
         logger.info("Desktop window closed; shutting down dashboard server...")
         server.should_exit = True
         server_thread.join(timeout=4.0)
+
+
+def show_fatal_error_dialog(title: str, message: str) -> None:
+    """Display a native Windows message box on fatal errors when running without a console."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(0, message, title, 0x10)
+        except Exception:
+            pass

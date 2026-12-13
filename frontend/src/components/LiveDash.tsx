@@ -9,6 +9,7 @@ import type {
   PresetKey,
 } from "../types/api";
 import { GaugeTile } from "./GaugeTile";
+import { PrePassChecklist } from "./PrePassChecklist";
 
 interface LiveDashProps {
   channels: Record<string, LiveChannel>;
@@ -176,6 +177,8 @@ export function LiveDash({ channels, historyRef, catalog, fps }: LiveDashProps) 
           </button>
         </div>
       </div>
+
+      <PrePassChecklist channels={channels} />
 
       <div className="gauge-grid-container">
         <div className="gauge-grid">

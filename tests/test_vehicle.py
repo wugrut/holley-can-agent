@@ -2,7 +2,6 @@
 Unit tests for VehicleProfile and ModificationTimeline.
 """
 
-import pytest
 
 from app.vehicle.history import ModificationTimeline
 from app.vehicle.profile import VehicleProfile

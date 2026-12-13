@@ -697,8 +697,14 @@ def main() -> None:
             )
     except KeyboardInterrupt:
         logger.info("Interrupted by user (Ctrl+C).")
-    except Exception:
+    except Exception as exc:
         logger.exception("Fatal error during '%s' execution", command)
+        if getattr(sys, "frozen", False):
+            from holley_can.desktop import show_fatal_error_dialog
+            show_fatal_error_dialog(
+                "Holley EFI Copilot — Startup Error",
+                f"A fatal error occurred during '{command}':\n\n{exc}\n\nSee logs/holley_copilot.log for details.",
+            )
         raise
 
 

@@ -2,12 +2,11 @@
 Automated unit tests for the Hardware Abstraction Layer (HAL).
 """
 
-import pytest
 import asyncio
 
 from app.can.frame import RawCANFrame
-from app.hardware.interface import ConnectionState, ConnectionStatus, HardwareInterface
-from app.hardware.simulator import SimulationScenario, VirtualSimulatorAdapter
+from app.hardware.interface import ConnectionState, HardwareInterface
+from app.hardware.simulator import VirtualSimulatorAdapter
 from app.hardware.usb_can import UsbCanAdapter
 from app.hardware.socketcan import SocketCanAdapter
 from app.hardware.detection import discover_available_adapters

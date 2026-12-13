@@ -6,6 +6,8 @@ interface HeaderProps {
   onModeChange: (mode: "tuning" | "live-dash") => void;
   wsConnected: boolean;
   copilotStatus: CopilotStatusResponse | null;
+  audioMuted: boolean;
+  onToggleAudioMute: () => void;
   onCopyDiagnostics: () => Promise<void>;
   onSaveApiKey: (key: string) => Promise<boolean>;
 }
@@ -15,11 +17,13 @@ export function Header({
   onModeChange,
   wsConnected,
   copilotStatus,
+  audioMuted,
+  onToggleAudioMute,
   onCopyDiagnostics,
   onSaveApiKey,
 }: HeaderProps) {
   const [keyOpen, setKeyOpen] = useState(false);
-  const [keyInput, setKeyInput] = useState(() => localStorage.getItem("holley_gemini_api_key") || "");
+  const [keyInput, setKeyInput] = useState("");
   const [keyMsg, setKeyMsg] = useState("");
   const [diagCopied, setDiagCopied] = useState(false);
 
@@ -29,9 +33,9 @@ export function Header({
       setKeyMsg("Enter a valid Gemini API key.");
       return;
     }
-    localStorage.setItem("holley_gemini_api_key", trimmed);
     const ok = await onSaveApiKey(trimmed);
-    setKeyMsg(ok ? "Gemini API key active." : "Key saved, but Gemini client is offline.");
+    setKeyInput("");
+    setKeyMsg(ok ? "Gemini API key saved securely on server (DPAPI)." : "Key saved, but Gemini client is offline.");
   };
 
   const handleCopyDiag = async () => {
@@ -100,6 +104,14 @@ export function Header({
           <button
             type="button"
             className="header-btn icon-btn"
+            onClick={onToggleAudioMute}
+            title={audioMuted ? "Unmute Alert Chimes & Voice" : "Mute Alert Chimes & Voice"}
+          >
+            <span>{audioMuted ? "🔇" : "🔊"}</span>
+          </button>
+          <button
+            type="button"
+            className="header-btn icon-btn"
             onClick={handleCopyDiag}
             title="Copy USB-CAN Connection & Diagnostic Log to Clipboard"
           >
@@ -122,8 +134,8 @@ export function Header({
             <div className="key-panel-info">
               <strong>Google Gemini API Key</strong>
               <p>
-                Saved in your browser local storage. Enables multi-turn reasoning and agentic tool
-                calling with Gemini 4.
+                Encrypted server-side with Windows DPAPI (never stored in browser localStorage).
+                Enables multi-turn reasoning and agentic tool calling with Gemini 4.
               </p>
             </div>
             <div className="key-panel-form">

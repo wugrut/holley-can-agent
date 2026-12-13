@@ -2,7 +2,6 @@
 Unit tests verifying all deterministic simulation scenarios.
 """
 
-import pytest
 
 from app.hardware.simulator import SimulationScenario, VirtualSimulatorAdapter
 from app.protocol.hefi import extract_channel_index, extract_ecu_serial

@@ -8,7 +8,6 @@ from typing import Any, Dict, List, Optional
 
 from app.baseline.engine import BaselineEngine
 from app.diagnostics.engine import DiagnosticEngine
-from app.diagnostics.finding import StructuredDiagnostic
 from app.events.detector import EventDetector
 from app.storage.repository import TelemetryRepository
 from app.vehicle.history import ModificationTimeline

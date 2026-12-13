@@ -124,8 +124,10 @@ def discover_available_adapters() -> List[Dict[str, Any]]:
         pass
 
     # Check for python-can installed backends
+    import importlib.util
     try:
-        import can
+        if importlib.util.find_spec("can") is None:
+            raise ImportError("python-can not installed")
 
         # Check for PCAN-USB availability
         pcan_available = False

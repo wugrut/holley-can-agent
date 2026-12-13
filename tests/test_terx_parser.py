@@ -3,7 +3,6 @@ test_terx_parser.py — Unit Tests for Holley Terminator X (.terx) Binary Parser
 """
 
 import glob
-import os
 import struct
 import zlib
 from pathlib import Path
@@ -17,10 +16,8 @@ from holley_can.terx_parser import (
     CHUNK_ID_FUEL_TABLES,
     TERX_MAGIC,
     TerxCalibration,
-    TerxChunk,
     TerxFormatError,
     clone_and_apply_ve,
-    discover_terx_files,
 )
 
 

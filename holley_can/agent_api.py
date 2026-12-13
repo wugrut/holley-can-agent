@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -347,6 +348,10 @@ def create_app(
         except asyncio.CancelledError:
             pass
         await handoff_watcher.stop()
+        try:
+            ve_optimizer.save_state()
+        except Exception as e:
+            logger.debug("VE autosave on shutdown skipped: %s", e)
         if getattr(listener, "_running", False):
             try:
                 await listener.stop()
@@ -365,7 +370,7 @@ def create_app(
     )
 
     # CORS for local network access (never combine wildcard origin with allow_credentials=True)
-    resolved_origins = cors_origins or ["*"]
+    resolved_origins = cors_origins or ["http://127.0.0.1:8420", "http://localhost:8420", "http://localhost:5173"]
     allow_creds = "*" not in resolved_origins
     app.add_middleware(
         CORSMiddleware,
@@ -374,6 +379,21 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    # Optional LAN token guard for non-loopback mutating requests
+    lan_token = (cfg.get("api") or {}).get("lan_token") or os.environ.get("HOLLEY_API_TOKEN")
+    if lan_token:
+        from fastapi import Request
+        from fastapi.responses import JSONResponse
+
+        @app.middleware("http")
+        async def _lan_token_guard(request: Request, call_next):
+            if request.method in ("POST", "PUT", "DELETE", "PATCH"):
+                client_host = request.client.host if request.client else ""
+                if client_host not in ("127.0.0.1", "::1", "localhost", "testclient"):
+                    if request.headers.get("X-API-Token") != str(lan_token):
+                        return JSONResponse({"detail": "Invalid or missing X-API-Token"}, status_code=401)
+            return await call_next(request)
 
     # Serve static files (dashboard)
     if STATIC_DIR.exists():

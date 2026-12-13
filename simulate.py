@@ -15,7 +15,6 @@ import signal
 import sys
 import struct
 import random
-import time
 from pathlib import Path
 
 import uvicorn
@@ -246,7 +245,6 @@ async def send_simulated_telemetry(channel: str = "sim_channel"):
 
 # ─── Main ────────────────────────────────────────────────────────────────────
 
-import math
 
 async def main():
     # Load base configuration to customize

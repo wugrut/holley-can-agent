@@ -3,7 +3,6 @@ Unit tests for SQLite WAL time-series storage and SessionManager.
 """
 
 import time
-import pytest
 
 from app.sessions.manager import SessionManager
 from app.sessions.metadata import SessionType

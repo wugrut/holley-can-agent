@@ -87,6 +87,7 @@ def build():
         "--hidden-import=app.hardware.holley_usbcan",
         "--hidden-import=holley_can.bootstrap",
         "--hidden-import=holley_can.desktop",
+        "--hidden-import=holley_can.key_store",
         "--hidden-import=holley_can.schemas",
         "--hidden-import=holley_can.dl_parser",
         "--hidden-import=holley_can.tune_optimizer",

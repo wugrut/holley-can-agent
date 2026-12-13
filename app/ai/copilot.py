@@ -4,7 +4,7 @@ EngineCopilot orchestrating user dialogue, tool execution, and grounded AI respo
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Dict, List
 
 from app.ai.prompts import COPILOT_SYSTEM_PROMPT
 from app.ai.provider import LLMProvider, LLMResponse

@@ -68,10 +68,13 @@ paths:
   mirror_log_dir: "G:/My Drive/Holley/logs"
 
 api:
-  host: 0.0.0.0               # 0.0.0.0 for phone/tablet WiFi access; use 127.0.0.1 for laptop-only
+  host: 127.0.0.1             # Loopback-only by default; set to 0.0.0.0 + lan_token for WiFi phone/tablet access
   port: 8420
+  lan_token: null             # Optional shared secret (X-API-Token header) required for non-loopback POST requests
   cors_origins:
-    - "*"                     # Wildcard disables credentials automatically per CORS spec
+    - "http://127.0.0.1:8420"
+    - "http://localhost:8420"
+    - "http://localhost:5173"
 
 dashboard:
   title: "1980 Ford Fairmont Turbo LS — Terminator X Max"

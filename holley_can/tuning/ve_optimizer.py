@@ -5,7 +5,9 @@ transport delay alignment, Lambda/AFR dual-unit support, and .terx calibration i
 
 from __future__ import annotations
 
+import json
 import logging
+import threading
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -183,6 +185,7 @@ class VETableOptimizer:
         self._prev_map: Optional[float] = None
         self._history_buffer: Deque[_HistoryState] = deque(maxlen=64)
         self._matrix_cache: Dict[tuple, Dict[str, Any]] = {}
+        self._lock = threading.RLock()
 
         self.default_base_ve: List[List[float]] = self._build_default_base_ve()
 
@@ -203,20 +206,21 @@ class VETableOptimizer:
         return table
 
     def reset(self) -> None:
-        self.grid = [[VECellAccumulator() for _ in range(16)] for _ in range(16)]
-        self.total_samples_ingested = 0
-        self.filtered_samples = 0
-        self.transient_rejected_samples = 0
-        self.dfco_rejected_samples = 0
-        self.cold_rejected_samples = 0
-        self.staging_rejected_samples = 0
-        self.enrichment_rejected_samples = 0
-        self.lambda_samples = 0
-        self._prev_ts = None
-        self._prev_tps = None
-        self._prev_map = None
-        self._history_buffer.clear()
-        self._invalidate_cache()
+        with self._lock:
+            self.grid = [[VECellAccumulator() for _ in range(16)] for _ in range(16)]
+            self.total_samples_ingested = 0
+            self.filtered_samples = 0
+            self.transient_rejected_samples = 0
+            self.dfco_rejected_samples = 0
+            self.cold_rejected_samples = 0
+            self.staging_rejected_samples = 0
+            self.enrichment_rejected_samples = 0
+            self.lambda_samples = 0
+            self._prev_ts = None
+            self._prev_tps = None
+            self._prev_map = None
+            self._history_buffer.clear()
+            self._invalidate_cache()
 
     def save_revision(self, note: str = "") -> Dict[str, Any]:
         """Saves a restorable snapshot of the current VE matrix to tune_history."""
@@ -260,29 +264,109 @@ class VETableOptimizer:
 
     def revert_to_revision(self, rev_id: str) -> Optional[Dict[str, Any]]:
         """Restores the VE table and accumulators from a historical revision."""
-        target_rev = next((r for r in self.tune_history if r["id"] == rev_id), None)
-        if not target_rev:
-            return None
-        self.reset()
-        grid_data = target_rev.get("grid_data", [])
-        for m_idx in range(min(16, len(grid_data))):
-            for r_idx in range(min(16, len(grid_data[m_idx]))):
-                d = grid_data[m_idx][r_idx]
-                acc = self.grid[m_idx][r_idx]
-                acc.hits = d["hits"]
-                acc.weight_sum = float(d.get("weight_sum", d["hits"]))
-                acc.sum_afr = d["sum_afr"]
-                acc.sum_target_afr = d["sum_target_afr"]
-                acc.sum_cl_comp = d["sum_cl_comp"]
-                acc.sum_learn = d["sum_learn"]
-                acc.sum_base_ve = d["sum_base_ve"]
-                acc.sum_fuel_psi = d["sum_fuel_psi"]
-                acc.sum_diff_fuel_psi = d["sum_diff_fuel_psi"]
-                acc.sum_knock = d["sum_knock"]
-                acc.fuel_psi_drop_hits = d["fuel_psi_drop_hits"]
-        self.total_samples_ingested = target_rev.get("total_samples", 0)
-        self.last_source = f"{target_rev.get('source', 'unknown')} (Reverted to {rev_id})"
-        return self.get_matrix_payload()
+        with self._lock:
+            target_rev = next((r for r in self.tune_history if r["id"] == rev_id), None)
+            if not target_rev:
+                return None
+            self.reset()
+            grid_data = target_rev.get("grid_data", [])
+            for m_idx in range(min(16, len(grid_data))):
+                for r_idx in range(min(16, len(grid_data[m_idx]))):
+                    d = grid_data[m_idx][r_idx]
+                    acc = self.grid[m_idx][r_idx]
+                    acc.hits = d["hits"]
+                    acc.weight_sum = float(d.get("weight_sum", d["hits"]))
+                    acc.sum_afr = d["sum_afr"]
+                    acc.sum_target_afr = d["sum_target_afr"]
+                    acc.sum_cl_comp = d["sum_cl_comp"]
+                    acc.sum_learn = d["sum_learn"]
+                    acc.sum_base_ve = d["sum_base_ve"]
+                    acc.sum_fuel_psi = d["sum_fuel_psi"]
+                    acc.sum_diff_fuel_psi = d["sum_diff_fuel_psi"]
+                    acc.sum_knock = d["sum_knock"]
+                    acc.fuel_psi_drop_hits = d["fuel_psi_drop_hits"]
+            self.total_samples_ingested = target_rev.get("total_samples", 0)
+            self.last_source = f"{target_rev.get('source', 'unknown')} (Reverted to {rev_id})"
+            return self.get_matrix_payload()
+
+    def save_state(self, state_path: Union[str, Path] = "./data/ve_session_autosave.json") -> bool:
+        """Persist current VE grid and revision history to disk atomically."""
+        with self._lock:
+            if self.total_samples_ingested == 0 and not self.tune_history:
+                return False
+            p = Path(state_path)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            snapshot = {
+                "saved_at": time.time(),
+                "last_source": self.last_source,
+                "total_samples_ingested": self.total_samples_ingested,
+                "rpm_axis": self.rpm_axis,
+                "map_axis": self.map_axis,
+                "grid": [
+                    [
+                        {
+                            "hits": c.hits,
+                            "weight_sum": c.weight_sum,
+                            "sum_afr": c.sum_afr,
+                            "sum_target_afr": c.sum_target_afr,
+                            "sum_cl_comp": c.sum_cl_comp,
+                            "sum_learn": c.sum_learn,
+                            "sum_base_ve": c.sum_base_ve,
+                            "sum_fuel_psi": c.sum_fuel_psi,
+                            "sum_diff_fuel_psi": c.sum_diff_fuel_psi,
+                            "sum_knock": c.sum_knock,
+                            "fuel_psi_drop_hits": c.fuel_psi_drop_hits,
+                        }
+                        for c in row
+                    ]
+                    for row in self.grid
+                ],
+                "tune_history": self.tune_history[-10:],
+            }
+            tmp = p.with_suffix(".tmp")
+            tmp.write_text(json.dumps(snapshot), encoding="utf-8")
+            tmp.replace(p)
+            return True
+
+    def load_state(self, state_path: Union[str, Path] = "./data/ve_session_autosave.json") -> bool:
+        """Restore a previously autosaved VE grid and revision history."""
+        p = Path(state_path)
+        if not p.exists():
+            return False
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except Exception as e:
+            logger.warning("Failed to read VE autosave %s: %s", p, e)
+            return False
+
+        with self._lock:
+            self.reset()
+            if isinstance(data.get("rpm_axis"), list) and len(data["rpm_axis"]) == 16:
+                self.rpm_axis = [int(x) for x in data["rpm_axis"]]
+            if isinstance(data.get("map_axis"), list) and len(data["map_axis"]) == 16:
+                self.map_axis = [int(x) for x in data["map_axis"]]
+            grid_data = data.get("grid") or []
+            for m_idx in range(min(16, len(grid_data))):
+                for r_idx in range(min(16, len(grid_data[m_idx]))):
+                    d = grid_data[m_idx][r_idx]
+                    acc = self.grid[m_idx][r_idx]
+                    acc.hits = int(d.get("hits", 0))
+                    acc.weight_sum = float(d.get("weight_sum", acc.hits))
+                    acc.sum_afr = float(d.get("sum_afr", 0.0))
+                    acc.sum_target_afr = float(d.get("sum_target_afr", 0.0))
+                    acc.sum_cl_comp = float(d.get("sum_cl_comp", 0.0))
+                    acc.sum_learn = float(d.get("sum_learn", 0.0))
+                    acc.sum_base_ve = float(d.get("sum_base_ve", 0.0))
+                    acc.sum_fuel_psi = float(d.get("sum_fuel_psi", 0.0))
+                    acc.sum_diff_fuel_psi = float(d.get("sum_diff_fuel_psi", 0.0))
+                    acc.sum_knock = float(d.get("sum_knock", 0.0))
+                    acc.fuel_psi_drop_hits = float(d.get("fuel_psi_drop_hits", 0.0))
+            self.total_samples_ingested = int(data.get("total_samples_ingested", 0))
+            self.last_source = str(data.get("last_source", "Restored Session"))
+            if isinstance(data.get("tune_history"), list):
+                self.tune_history = data["tune_history"]
+            self._invalidate_cache()
+            return True
 
     def load_terx_tune(self, filepath_or_bytes: Union[str, Path, bytes, bytearray]) -> TerxCalibration:
         """
@@ -364,6 +448,10 @@ class VETableOptimizer:
         performing transient dTPS/dt & dMAP/dt rejection and Wideband O2 transport
         delay alignment (100-150 ms lookback).
         """
+        with self._lock:
+            return self._ingest_row_locked(row, allow_cold=allow_cold)
+
+    def _ingest_row_locked(self, row: Dict[str, float], allow_cold: bool = False) -> bool:
         now_ts = float(row.get("timestamp_s") or row.get("timestamp") or time.time())
         rpm = row.get("rpm", 0.0)
         map_kpa = row.get("map_kpa", 0.0)
@@ -533,21 +621,22 @@ class VETableOptimizer:
         parser = HolleyDatalogParser(file_path)
         rows = parser.parse_rows()
         new_name = Path(file_path).name
-        if self.total_samples_ingested > 0 and self._loaded_name and self._loaded_name != new_name:
-            self._prev_snapshot = self._snapshot()
-        self._loaded_name = new_name
-        self.reset()
-        self.last_source = new_name
-        for r in rows:
-            self.ingest_row(r, allow_cold=False)
-        if self.total_samples_ingested == 0 and rows:
+        with self._lock:
+            if self.total_samples_ingested > 0 and self._loaded_name and self._loaded_name != new_name:
+                self._prev_snapshot = self._snapshot()
+            self._loaded_name = new_name
             self.reset()
-            self.last_source = f"{Path(file_path).name} (cold override)"
+            self.last_source = new_name
             for r in rows:
-                self.ingest_row(r, allow_cold=True)
-        if self.total_samples_ingested > 0:
-            self.save_revision()
-        return self.get_matrix_payload()
+                self._ingest_row_locked(r, allow_cold=False)
+            if self.total_samples_ingested == 0 and rows:
+                self.reset()
+                self.last_source = f"{Path(file_path).name} (cold override)"
+                for r in rows:
+                    self._ingest_row_locked(r, allow_cold=True)
+            if self.total_samples_ingested > 0:
+                self.save_revision()
+            return self.get_matrix_payload()
 
     def export_holley_tsv(
         self,
@@ -619,6 +708,19 @@ class VETableOptimizer:
         boost_safety_extrapolate: bool = False,
     ) -> Dict[str, Any]:
         """Returns the full 16x16 matrix (ordered top-to-bottom from highest MAP down to lowest)."""
+        with self._lock:
+            return self._get_matrix_payload_locked(
+                include_learn=include_learn,
+                include_comparison=include_comparison,
+                boost_safety_extrapolate=boost_safety_extrapolate,
+            )
+
+    def _get_matrix_payload_locked(
+        self,
+        include_learn: bool = True,
+        include_comparison: bool = True,
+        boost_safety_extrapolate: bool = False,
+    ) -> Dict[str, Any]:
         cache_key = (bool(include_learn), bool(include_comparison), bool(boost_safety_extrapolate), self.last_source)
         cached = self._matrix_cache.get(cache_key)
         if cached is not None:
@@ -673,6 +775,7 @@ class VETableOptimizer:
                         "fp_warning": False,
                         "knock_deg": 0.0,
                         "spark_deg": spark_deg,
+                        "suggested_spark_pull_deg": 0.0,
                     })
                     continue
 
@@ -755,6 +858,7 @@ class VETableOptimizer:
                     "fp_warning": fp_warn,
                     "knock_deg": round(avg_knock, 1),
                     "spark_deg": spark_deg,
+                    "suggested_spark_pull_deg": round(min(6.0, avg_knock + 0.5), 1) if avg_knock >= 1.5 else 0.0,
                 })
 
             rows_out.append({

@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { CopilotPanel } from "./components/CopilotPanel";
 import { Header } from "./components/Header";
+import { LiveAlertToasts } from "./components/LiveAlertToasts";
 import { LiveDash } from "./components/LiveDash";
 import { SafetyBanner } from "./components/SafetyBanner";
 import { VeOptimizerPanel } from "./components/VeOptimizerPanel";
 import { useTelemetrySocket } from "./hooks/useTelemetrySocket";
 import { api } from "./services/api";
+import { isAudioMuted, playAlertChime, setAudioMuted, speakAnnouncement } from "./utils/audio";
 import type {
   ChannelCatalogEntry,
   ChatMessage,
   CopilotStatusResponse,
+  LiveAlert,
   TerxCalibrationSummary,
   TuneRevision,
   VeMatrixPayload,
@@ -40,6 +43,9 @@ export function App() {
   const [activeLogName, setActiveLogName] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MSG]);
   const [asking, setAsking] = useState(false);
+  const [audioMuted, setAudioMutedState] = useState<boolean>(() => isAudioMuted());
+  const [liveAlerts, setLiveAlerts] = useState<LiveAlert[]>([]);
+  const [autosaveInfo, setAutosaveInfo] = useState<{ available: boolean; last_source?: string; total_samples?: number } | null>(null);
 
   const appendMessage = useCallback((role: "user" | "assistant", author: string, content: string) => {
     setMessages((prev) => [
@@ -59,14 +65,26 @@ export function App() {
     onAutoPull: (evt) => {
       setActiveLogName(evt.log_name);
       if (evt.matrix) setMatrix(evt.matrix);
+      playAlertChime(evt.safety_level === "critical" ? "critical" : "warning");
       if (evt.gemini_answer) {
         appendMessage("assistant", `AUTO-PILOT AUDIT (${evt.log_name})`, evt.gemini_answer);
+        speakAnnouncement(evt.gemini_answer);
       }
     },
     onAutoTune: (evt) => {
+      playAlertChime("info");
       if (evt.gemini_answer) {
         appendMessage("assistant", `TUNE AUDIT (${evt.tune_name})`, evt.gemini_answer);
       }
+    },
+    onLiveAlerts: (incoming) => {
+      const worst = incoming.some((a) => a.severity === "critical")
+        ? "critical"
+        : incoming.some((a) => a.severity === "warning")
+        ? "warning"
+        : "info";
+      playAlertChime(worst);
+      setLiveAlerts((prev) => [...incoming, ...prev].slice(0, 8));
     },
   });
 
@@ -82,19 +100,23 @@ export function App() {
   }, [isEngineRunning, includeLearn, boostExtrapolate, refreshMatrix]);
 
   useEffect(() => {
-    const savedKey = localStorage.getItem("holley_gemini_api_key");
+    // Migrate any legacy browser-stored key once to DPAPI server storage and remove from localStorage
+    const legacyKey = localStorage.getItem("holley_gemini_api_key");
     const init = async () => {
-      if (savedKey) {
-        await api.setCopilotKey(savedKey).catch(() => {});
+      if (legacyKey) {
+        await api.setCopilotKey(legacyKey).catch(() => {});
+        localStorage.removeItem("holley_gemini_api_key");
       }
-      const [catRes, statusRes, terxRes] = await Promise.all([
+      const [catRes, statusRes, terxRes, autoRes] = await Promise.all([
         api.getChannelsCatalog().catch(() => null),
         api.getCopilotStatus().catch(() => null),
         api.discoverTerx().catch(() => null),
+        api.getAutosaveStatus().catch(() => null),
       ]);
       if (catRes) setCatalog(catRes.channels);
       if (statusRes) setCopilotStatus(statusRes);
       if (terxRes) setTerxList(terxRes.calibrations);
+      if (autoRes?.available && (autoRes.total_samples ?? 0) > 0) setAutosaveInfo(autoRes);
       await refreshMatrix(true, false).catch(() => {});
     };
     init();
@@ -104,11 +126,15 @@ export function App() {
     appendMessage("user", "TUNER", question);
     setAsking(true);
     try {
-      const savedKey = localStorage.getItem("holley_gemini_api_key") || undefined;
-      const res = await api.askCopilot(question, savedKey);
+      const res = await api.askCopilot(question);
+      const authorLabel = res.fallback_reason
+        ? `OFFLINE FALLBACK (${res.fallback_reason.slice(0, 48)})`
+        : res.model
+        ? `GEMINI (${res.model})`
+        : "EFI COPILOT";
       appendMessage(
         "assistant",
-        res.model ? `GEMINI (${res.model})` : "EFI COPILOT",
+        authorLabel,
         res.answer || res.error || "No response received."
       );
     } catch (err) {
@@ -145,6 +171,12 @@ export function App() {
         onModeChange={setMode}
         wsConnected={connected}
         copilotStatus={copilotStatus}
+        audioMuted={audioMuted}
+        onToggleAudioMute={() => {
+          const next = !audioMuted;
+          setAudioMutedState(next);
+          setAudioMuted(next);
+        }}
         onCopyDiagnostics={async () => {
           const res = await api.getDiagnosticsLog();
           await navigator.clipboard.writeText(res.text_report);
@@ -156,6 +188,35 @@ export function App() {
           return res.gemini_active;
         }}
       />
+
+      {autosaveInfo?.available && (matrix?.total_samples ?? 0) === 0 && (
+        <div className="autosave-banner">
+          <span>
+            💾 Previous tuning session autosave found ({autosaveInfo.total_samples} steady samples from{" "}
+            <strong>{autosaveInfo.last_source || "last run"}</strong>).
+          </span>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              type="button"
+              className="header-btn cta-btn"
+              onClick={async () => {
+                const res = await api.restoreAutosave();
+                if (res.matrix) setMatrix(res.matrix);
+                setAutosaveInfo(null);
+              }}
+            >
+              Restore Session
+            </button>
+            <button
+              type="button"
+              className="header-btn secondary-btn"
+              onClick={() => setAutosaveInfo(null)}
+            >
+              Start Fresh
+            </button>
+          </div>
+        </div>
+      )}
 
       <SafetyBanner
         alerts={matrix?.safety_alerts || []}
@@ -231,6 +292,12 @@ export function App() {
       ) : (
         <LiveDash channels={channels} historyRef={historyRef} catalog={catalog} fps={fps} />
       )}
+
+      <LiveAlertToasts
+        alerts={liveAlerts}
+        onDismiss={(id) => setLiveAlerts((prev) => prev.filter((a) => a.id !== id))}
+        onClearAll={() => setLiveAlerts([])}
+      />
     </>
   );
 }

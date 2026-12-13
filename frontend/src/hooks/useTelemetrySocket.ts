@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type { LiveChannel, WsAutoPullEvent, WsAutoTuneEvent } from "../types/api";
+import type { LiveAlert, LiveChannel, WsAutoPullEvent, WsAutoTuneEvent } from "../types/api";
 
 interface TelemetrySocketOptions {
   onAutoPull?: (event: WsAutoPullEvent) => void;
   onAutoTune?: (event: WsAutoTuneEvent) => void;
+  onLiveAlerts?: (alerts: LiveAlert[]) => void;
 }
 
 const MAX_SPARKLINE_POINTS = 60;
@@ -81,6 +82,21 @@ export function useTelemetrySocket(options: TelemetrySocketOptions = {}) {
                 pendingRef.current[key] = incoming[key];
               }
               scheduleFlush();
+            }
+            const rawAlerts = msg.alerts;
+            if (Array.isArray(rawAlerts) && rawAlerts.length > 0) {
+              const normalized: LiveAlert[] = rawAlerts.map((a: Record<string, unknown>, i: number) => ({
+                id: `${Date.now()}_${i}_${String(a.alert_type || "alert")}`,
+                alert_type: String(a.alert_type || "alert"),
+                severity: (a.severity === "critical" || a.severity === "warning" ? a.severity : "info") as LiveAlert["severity"],
+                channel: a.channel ? String(a.channel) : undefined,
+                message: String(a.message || ""),
+                value: typeof a.value === "number" ? a.value : undefined,
+                threshold: typeof a.threshold === "number" ? a.threshold : undefined,
+                timestamp: typeof a.timestamp === "number" ? a.timestamp : Date.now() / 1000,
+                active: Boolean(a.active ?? true),
+              }));
+              optionsRef.current.onLiveAlerts?.(normalized);
             }
           } else if (msg.type === "auto_pull_analyzed") {
             optionsRef.current.onAutoPull?.(msg as WsAutoPullEvent);

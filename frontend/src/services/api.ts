@@ -86,6 +86,19 @@ export const api = {
     });
   },
 
+  getAutosaveStatus() {
+    return jsonFetch<{ available: boolean; saved_at?: number; last_source?: string; total_samples?: number }>(
+      "/api/optimizer/autosave_status"
+    );
+  },
+
+  restoreAutosave() {
+    return jsonFetch<{ status: string; matrix?: VeMatrixPayload; message?: string }>(
+      "/api/optimizer/restore_autosave",
+      { method: "POST" }
+    );
+  },
+
   async uploadDatalog(file: File) {
     const form = new FormData();
     form.append("file", file);

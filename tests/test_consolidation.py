@@ -195,3 +195,50 @@ def test_numpy_byte_swap_4_and_bilinear_ve_and_bank_alert():
     ])
     assert card["max_bank_afr_delta"] == 1.0
     assert any(a["code"] == "bank_imbalance" for a in card["safety_alerts"])
+
+
+def test_key_store_autosave_knock_advisor_and_preset_channels(tmp_path):
+    import re
+    from pathlib import Path
+    from holley_can.key_store import load_api_key, save_api_key
+    from holley_can.protocol import CHANNEL_BY_NAME
+    from holley_can.tuning.ve_optimizer import VETableOptimizer
+
+    # 1. Server-side DPAPI/file key store roundtrip
+    key_file = tmp_path / ".gemini_key.bin"
+    assert save_api_key("AIzaTestSecretKey123", path=key_file) is True
+    assert load_api_key(path=key_file) == "AIzaTestSecretKey123"
+
+    # 2. VE autosave roundtrip + knock timing pull advisor
+    opt = VETableOptimizer(min_hits=1)
+    opt.ingest_row({
+        "timestamp_s": 0.1,
+        "rpm": 5000.0,
+        "map_kpa": 200.0,
+        "tps": 90.0,
+        "coolant_temp": 190.0,
+        "afr_avg": 11.8,
+        "target_afr": 11.5,
+        "cl_comp": 2.0,
+        "fuel_pressure": 72.0,
+        "knock_retard": 2.5,
+    })
+    payload = opt.get_matrix_payload()
+    knock_cells = [
+        c for row in payload["rows"] for c in row["cells"] if c.get("suggested_spark_pull_deg", 0) > 0
+    ]
+    assert len(knock_cells) >= 1
+    assert knock_cells[0]["suggested_spark_pull_deg"] == 3.0
+
+    state_file = tmp_path / "ve_autosave.json"
+    assert opt.save_state(state_file) is True
+    opt2 = VETableOptimizer(min_hits=1)
+    assert opt2.load_state(state_file) is True
+    assert opt2.total_samples_ingested == opt.total_samples_ingested
+
+    # 3. Every Live Dash preset channel in frontend/src/data/presets.ts exists in CHANNEL_BY_NAME
+    presets_ts = Path(__file__).resolve().parent.parent / "frontend" / "src" / "data" / "presets.ts"
+    preset_channels = re.findall(r'channel:\s*"([a-z0-9_]+)"', presets_ts.read_text(encoding="utf-8"))
+    assert len(preset_channels) >= 20
+    missing = [ch for ch in preset_channels if ch not in CHANNEL_BY_NAME]
+    assert missing == [], f"Preset channels missing from CHANNEL_BY_NAME: {missing}"

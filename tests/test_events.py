@@ -4,7 +4,6 @@ Unit tests for deterministic EventDetector state machines.
 
 import json
 from pathlib import Path
-import pytest
 
 from app.events.detector import EventDetector
 from app.events.types import EventSeverity, EventType

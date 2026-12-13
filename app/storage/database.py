@@ -7,7 +7,6 @@ from __future__ import annotations
 import os
 import sqlite3
 from pathlib import Path
-from typing import Generator
 
 from app.storage.schema import CREATE_EVENTS_TABLE, CREATE_INDEXES, CREATE_SESSIONS_TABLE, CREATE_TELEMETRY_TABLE
 

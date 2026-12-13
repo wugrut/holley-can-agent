@@ -131,7 +131,6 @@ class CopilotService:
 
         # ── 1. Idle Stability / Hunting / Surging ─────────────────────────
         if any(w in q for w in ["idle", "surge", "hunting", "hunt", "stumble", "stall"]):
-            is_at_idle = tps < 2.0 and rpm < 1200
             afr_err = afr_avg - target_afr
 
             lines = [

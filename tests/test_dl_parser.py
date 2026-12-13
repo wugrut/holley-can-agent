@@ -9,8 +9,6 @@ import pytest
 from holley_can.dl_parser import (
     HolleyDatalogParser,
     _byte_swap_4,
-    decompress_dlz,
-    discover_local_holley_files,
 )
 
 

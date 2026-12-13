@@ -5,7 +5,7 @@ Vehicle modification history and non-causal correlation timeline.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import List, Optional
 
 

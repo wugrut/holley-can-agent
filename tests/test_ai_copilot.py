@@ -3,7 +3,6 @@ Unit tests for AI reasoning layer, tool registry, and EngineCopilot.
 """
 
 import asyncio
-import pytest
 
 from app.ai.copilot import EngineCopilot
 from app.ai.provider import DeterministicMockLLMProvider

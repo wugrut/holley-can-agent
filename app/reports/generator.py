@@ -5,8 +5,8 @@ Automotive health report generator supporting Markdown, HTML, and text formats.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from dataclasses import dataclass
+from typing import List
 
 from app.diagnostics.finding import StructuredDiagnostic
 from app.sessions.metadata import SessionMetadata

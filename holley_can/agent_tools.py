@@ -72,7 +72,6 @@ class ECUAgentTools:
         - "What's my AFR right now?"
         - "What's the coolant temperature?"
         """
-        value = self.listener.get_channel_value(channel)
         snapshot = self.listener.get_live_snapshot()
         channel_info = snapshot.get(channel)
 

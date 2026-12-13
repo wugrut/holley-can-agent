@@ -2,7 +2,6 @@
 Unit tests for telemetry signal validation, quality grading, and normalized calculations.
 """
 
-import math
 import time
 import pytest
 

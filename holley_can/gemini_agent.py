@@ -1,7 +1,7 @@
 """
 gemini_agent.py — Agentic EFI Calibration & Diagnostics Copilot powered by Google Gemini.
 
-Integrates the official google-genai SDK (Gemini 2.5 Flash / Pro) with grounded
+Integrates the official google-genai SDK (Gemini 4 Hydrogen / Neon / Carbon + 3.8 Flash) with grounded
 tools for Holley Terminator X / MAX datalogs (.dl / .dlz / .csv), 16x16 VE matrix
 optimization, 1:1 boost-referenced fuel pressure auditing, 4L80E drivetrain/staging
 analysis, post-pull scorecards, and loaded .terx calibration inspection.
@@ -22,6 +22,7 @@ except ImportError:
 
 from .copilot_service import CopilotService
 from .dl_parser import HolleyDatalogParser, discover_local_holley_files
+from .key_store import load_api_key, save_api_key
 from .tune_optimizer import (
     FAIRMONT_PLATFORM_SPEC,
     PostPullDetector,
@@ -88,7 +89,7 @@ GEMINI_SYSTEM_INSTRUCTION = build_system_instruction(FAIRMONT_PLATFORM_SPEC)
 
 class GeminiAgent:
     """
-    Agentic companion that connects Gemini 2.5 with Holley EFI calibration tools.
+    Agentic companion that connects Gemini 4 with Holley EFI calibration tools.
     Maintains bounded multi-turn conversation history and falls back to an offline
     deterministic rule engine if an API key is not supplied.
     """
@@ -121,7 +122,7 @@ class GeminiAgent:
         self.temperature = temperature
         self.max_history_turns = max(1, int(max_history_turns))
         self._history: List[Dict[str, str]] = []
-        self._api_key = api_key or os.environ.get("GEMINI_API_KEY")
+        self._api_key = api_key or os.environ.get("GEMINI_API_KEY") or load_api_key()
         self._client: Optional[Any] = None
 
         if self._api_key and GENAI_AVAILABLE:
@@ -143,6 +144,7 @@ class GeminiAgent:
         try:
             self._client = genai.Client(api_key=api_key)
             self._api_key = api_key
+            save_api_key(api_key)
             logger.info("Gemini Client successfully updated with new API key.")
             return True
         except Exception as e:
@@ -488,19 +490,24 @@ class GeminiAgent:
         datalog_path: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
-        Processes a tuner query. Uses Gemini 2.5 with tool calling and multi-turn
-        history if API key is active; otherwise delegates to the offline rule engine.
+        Processes a tuner query. Uses Gemini 4 with tool calling, timeout, model fallback
+        chain, and multi-turn history if API key is active; otherwise delegates to the
+        offline rule engine with an explicit fallback_reason.
         """
         q_clean = question.strip()
         if not q_clean:
             return {"error": "Question cannot be empty."}
 
+        fallback_reason: Optional[str] = None
         # Route to live Gemini if client is ready
         if self.is_gemini_active:
             try:
                 return await self._ask_gemini(q_clean, live_snapshot, active_alerts, datalog_path)
             except Exception as e:
+                fallback_reason = f"{type(e).__name__}: {e}"
                 logger.error("Gemini API call failed, falling back to offline engine: %s", e)
+        else:
+            fallback_reason = "No Gemini API key configured"
 
         # Fallback to offline rule engine
         offline_res = self.offline_service.ask(
@@ -510,6 +517,7 @@ class GeminiAgent:
         )
         self._append_history(q_clean, str(offline_res.get("answer", "")))
         offline_res["engine"] = "offline_rule_synthesizer"
+        offline_res["fallback_reason"] = fallback_reason
         offline_res["gemini_available"] = GENAI_AVAILABLE
         offline_res["has_api_key"] = bool(self._api_key)
         offline_res["history_turns"] = len(self._history) // 2
@@ -575,14 +583,34 @@ class GeminiAgent:
         )
 
         loop = asyncio.get_running_loop()
-        response = await loop.run_in_executor(
-            None,
-            lambda: self._client.models.generate_content(
-                model=self.model_name,
-                contents=contents,
-                config=config,
-            ),
-        )
+        candidate_models = [self.model_name]
+        if self.model_name != "gemini-3.8-flash":
+            candidate_models.append("gemini-3.8-flash")
+
+        response = None
+        used_model = self.model_name
+        last_err: Optional[Exception] = None
+        for cand in candidate_models:
+            try:
+                response = await asyncio.wait_for(
+                    loop.run_in_executor(
+                        None,
+                        lambda m=cand: self._client.models.generate_content(
+                            model=m,
+                            contents=contents,
+                            config=config,
+                        ),
+                    ),
+                    timeout=45.0,
+                )
+                used_model = cand
+                break
+            except Exception as exc:
+                last_err = exc
+                logger.warning("Gemini model '%s' failed (%s); trying fallback if available.", cand, exc)
+
+        if response is None:
+            raise last_err or RuntimeError("All Gemini models failed")
 
         answer_text = response.text or "Analysis completed."
         self._append_history(user_content, answer_text)
@@ -591,8 +619,13 @@ class GeminiAgent:
             "question": question,
             "answer": answer_text,
             "severity": "info",
-            "engine": f"gemini ({self.model_name})",
-            "model": self.model_name,
+            "engine": f"gemini ({used_model})",
+            "model": used_model,
+            "fallback_reason": (
+                f"Primary model {self.model_name} failed; served by {used_model}"
+                if used_model != self.model_name
+                else None
+            ),
             "gemini_available": True,
             "has_api_key": True,
             "history_turns": len(self._history) // 2,
