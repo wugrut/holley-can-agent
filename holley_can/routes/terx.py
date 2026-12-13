@@ -4,6 +4,7 @@ Terminator X .terx calibration load/upload/export/download routes.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 from typing import Optional
@@ -24,33 +25,40 @@ def register(app: FastAPI, ctx) -> None:
 
     @app.get("/api/terx/discover")
     async def discover_terx_endpoint():
-        """Scans Desktop, Documents/Holley, and Drive for Terminator X .terx calibration files."""
+        """Scans Desktop, Documents/Holley, and configured folders for Terminator X .terx files."""
         from ..terx_parser import TerxCalibration, discover_terx_files
-        found_paths = discover_terx_files()
-        cals_out = []
-        for p in found_paths[:25]:
-            try:
-                cal = TerxCalibration.from_file(p)
-                cals_out.append({
-                    "path": str(p),
-                    "filename": p.name,
-                    "filesize_bytes": p.stat().st_size,
-                    "mtime": p.stat().st_mtime,
-                    "checksum_verified": cal.checksum_verified,
-                    "crc": f"0x{cal.stored_crc:08X}",
-                    "tune_comment": cal.tune_comment,
-                    "wizard_version": cal.wizard_version,
-                })
-            except Exception as e:
-                logger.debug("Failed to inspect %s: %s", p, e)
-                cals_out.append({
-                    "path": str(p),
-                    "filename": p.name,
-                    "filesize_bytes": p.stat().st_size,
-                    "mtime": p.stat().st_mtime,
-                    "checksum_verified": False,
-                    "error": str(e),
-                })
+
+        def _scan() -> list[dict]:
+            found_paths = discover_terx_files()
+            cals_out = []
+            for p in found_paths[:40]:
+                try:
+                    cal = TerxCalibration.from_file(p)
+                    cals_out.append({
+                        "path": str(p),
+                        "filename": p.name,
+                        "folder": str(p.parent),
+                        "filesize_bytes": p.stat().st_size,
+                        "mtime": p.stat().st_mtime,
+                        "checksum_verified": cal.checksum_verified,
+                        "crc": f"0x{cal.stored_crc:08X}",
+                        "tune_comment": cal.tune_comment,
+                        "wizard_version": cal.wizard_version,
+                    })
+                except Exception as e:
+                    logger.debug("Failed to inspect %s: %s", p, e)
+                    cals_out.append({
+                        "path": str(p),
+                        "filename": p.name,
+                        "folder": str(p.parent),
+                        "filesize_bytes": p.stat().st_size,
+                        "mtime": p.stat().st_mtime,
+                        "checksum_verified": False,
+                        "error": str(e),
+                    })
+            return cals_out
+
+        cals_out = await asyncio.to_thread(_scan)
         return {
             "status": "success",
             "count": len(cals_out),
@@ -112,7 +120,7 @@ def register(app: FastAPI, ctx) -> None:
         boost_safety_extrapolate = bool((payload or {}).get("boost_safety_extrapolate", False))
 
         if not source_path:
-            # Fallback to discovering the latest Fairmont calibration
+            # Fallback to discovering the latest calibration file
             from ..terx_parser import discover_terx_files
             found = discover_terx_files()
             if found:

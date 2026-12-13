@@ -4,6 +4,7 @@ import { Header } from "./components/Header";
 import { LiveAlertToasts } from "./components/LiveAlertToasts";
 import { LiveDash } from "./components/LiveDash";
 import { SafetyBanner } from "./components/SafetyBanner";
+import { TunePickerModal } from "./components/TunePickerModal";
 import { VeOptimizerPanel } from "./components/VeOptimizerPanel";
 import { useTelemetrySocket } from "./hooks/useTelemetrySocket";
 import { api } from "./services/api";
@@ -27,6 +28,27 @@ const WELCOME_MSG: ChatMessage = {
     "Welcome! I'm your AI Calibration Co-Driver for Holley Terminator X / X MAX EFI systems.\n\nConnect your Holley USB-CAN cable, click any quick prompt above, select a cell or region on the 16×16 table, or drop a .dl/.dlz datalog to begin.",
 };
 
+const PROMPT_STARTUP_KEY = "holley_prompt_tune_on_startup";
+const RECENT_TUNES_KEY = "holley_recent_terx_paths";
+
+function readPromptOnStartup(): boolean {
+  try {
+    return localStorage.getItem(PROMPT_STARTUP_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+function readRecentTunes(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_TUNES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 function nowLabel(): string {
   return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
@@ -46,6 +68,24 @@ export function App() {
   const [audioMuted, setAudioMutedState] = useState<boolean>(() => isAudioMuted());
   const [liveAlerts, setLiveAlerts] = useState<LiveAlert[]>([]);
   const [autosaveInfo, setAutosaveInfo] = useState<{ available: boolean; last_source?: string; total_samples?: number } | null>(null);
+  const [tunePickerOpen, setTunePickerOpen] = useState(false);
+  const [tunePickerIsStartup, setTunePickerIsStartup] = useState(false);
+  const [promptOnStartup, setPromptOnStartup] = useState<boolean>(() => readPromptOnStartup());
+  const [recentTunePaths, setRecentTunePaths] = useState<string[]>(() => readRecentTunes());
+
+  const recordRecentTune = useCallback((path: string | null | undefined) => {
+    if (!path) return;
+    setRecentTunePaths((prev) => {
+      const key = path.trim().toLowerCase().replace(/\//g, "\\");
+      const next = [path, ...prev.filter((p) => p.trim().toLowerCase().replace(/\//g, "\\") !== key)].slice(0, 6);
+      try {
+        localStorage.setItem(RECENT_TUNES_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   const appendMessage = useCallback((role: "user" | "assistant", author: string, content: string) => {
     setMessages((prev) => [
@@ -107,20 +147,29 @@ export function App() {
         await api.setCopilotKey(legacyKey).catch(() => {});
         localStorage.removeItem("holley_gemini_api_key");
       }
-      const [catRes, statusRes, terxRes, autoRes] = await Promise.all([
+      const [catRes, statusRes, terxRes, autoRes, matRes] = await Promise.all([
         api.getChannelsCatalog().catch(() => null),
         api.getCopilotStatus().catch(() => null),
         api.discoverTerx().catch(() => null),
         api.getAutosaveStatus().catch(() => null),
+        api.getOptimizerMatrix(true, false).catch(() => null),
       ]);
       if (catRes) setCatalog(catRes.channels);
       if (statusRes) setCopilotStatus(statusRes);
       if (terxRes) setTerxList(terxRes.calibrations);
       if (autoRes?.available && (autoRes.total_samples ?? 0) > 0) setAutosaveInfo(autoRes);
-      await refreshMatrix(true, false).catch(() => {});
+      if (matRes) {
+        setMatrix(matRes);
+        if (matRes.tune_history) setRevisions(matRes.tune_history);
+        if (matRes.last_auto_ingested_log) setActiveLogName(matRes.last_auto_ingested_log);
+      }
+      if (!matRes?.loaded_terx_path && readPromptOnStartup()) {
+        setTunePickerIsStartup(true);
+        setTunePickerOpen(true);
+      }
     };
     init();
-  }, [refreshMatrix]);
+  }, []);
 
   const handleAsk = async (question: string) => {
     appendMessage("user", "TUNER", question);
@@ -163,6 +212,73 @@ export function App() {
       appendMessage("assistant", "UPLOAD ERROR", String(err));
     }
   };
+
+  const announceLoadedTune = useCallback(
+    (name: string, loadedMatrix?: VeMatrixPayload) => {
+      const rpms = loadedMatrix?.rpm_axis || [];
+      const maps = loadedMatrix?.map_axis_desc || [];
+      const axisSummary =
+        rpms.length && maps.length
+          ? ` (${Math.min(...maps)}–${Math.max(...maps)} kPa × ${Math.min(...rpms)}–${Math.max(...rpms)} RPM${loadedMatrix?.has_spark_table ? ", Base Spark table loaded" : ""})`
+          : "";
+      appendMessage(
+        "assistant",
+        "CALIBRATION LOADED",
+        `Loaded **${name}** as the active base tune${axisSummary}. Ready for live CAN tracing, datalog ingestion, or Gemini cell analysis.`
+      );
+    },
+    [appendMessage]
+  );
+
+  const handleLoadTerxPath = useCallback(
+    async (path: string) => {
+      const res = await api.loadTerx(path);
+      if (res.status !== "success") {
+        throw new Error(res.message || "Failed to load .terx calibration.");
+      }
+      if (res.matrix) {
+        setMatrix(res.matrix);
+        if (res.matrix.tune_history) setRevisions(res.matrix.tune_history);
+      }
+      const loadedPath = res.matrix?.loaded_terx_path || path;
+      recordRecentTune(loadedPath);
+      const fname = loadedPath.split(/[\\/]/).pop() || loadedPath;
+      announceLoadedTune(fname, res.matrix);
+      const disc = await api.discoverTerx().catch(() => null);
+      if (disc) setTerxList(disc.calibrations);
+    },
+    [announceLoadedTune, recordRecentTune]
+  );
+
+  const handleUploadTerxFile = useCallback(
+    async (file: File) => {
+      const res = await api.uploadTerx(file);
+      if (res.status !== "success") {
+        throw new Error(res.message || "Failed to parse uploaded .terx file.");
+      }
+      if (res.matrix) {
+        setMatrix(res.matrix);
+        if (res.matrix.tune_history) setRevisions(res.matrix.tune_history);
+      }
+      const loadedPath = res.matrix?.loaded_terx_path || res.path;
+      recordRecentTune(loadedPath);
+      announceLoadedTune(res.filename || file.name, res.matrix);
+      const disc = await api.discoverTerx().catch(() => null);
+      if (disc) setTerxList(disc.calibrations);
+    },
+    [announceLoadedTune, recordRecentTune]
+  );
+
+  const handleRefreshTerxList = useCallback(async () => {
+    const disc = await api.discoverTerx().catch(() => null);
+    if (disc) setTerxList(disc.calibrations);
+  }, []);
+
+  const handleOpenTunePicker = useCallback(() => {
+    setTunePickerIsStartup(false);
+    setTunePickerOpen(true);
+    handleRefreshTerxList();
+  }, [handleRefreshTerxList]);
 
   return (
     <>
@@ -248,7 +364,6 @@ export function App() {
             channels={channels}
             includeLearn={includeLearn}
             boostExtrapolate={boostExtrapolate}
-            terxList={terxList}
             revisions={revisions}
             onToggleIncludeLearn={async (checked) => {
               setIncludeLearn(checked);
@@ -262,16 +377,7 @@ export function App() {
               const res = await api.resetOptimizer();
               if (res.matrix) setMatrix(res.matrix);
             }}
-            onLoadTerx={async (path) => {
-              const res = await api.loadTerx(path);
-              if (res.matrix) setMatrix(res.matrix);
-            }}
-            onUploadTerx={async (file) => {
-              const res = await api.uploadTerx(file);
-              if (res.matrix) setMatrix(res.matrix);
-              const disc = await api.discoverTerx().catch(() => null);
-              if (disc) setTerxList(disc.calibrations);
-            }}
+            onOpenTunePicker={handleOpenTunePicker}
             onExportTerx={async () => {
               const res = await api.exportTerx(includeLearn, matrix?.loaded_terx_path, boostExtrapolate);
               appendMessage(
@@ -292,6 +398,27 @@ export function App() {
       ) : (
         <LiveDash channels={channels} historyRef={historyRef} catalog={catalog} fps={fps} />
       )}
+
+      <TunePickerModal
+        open={tunePickerOpen}
+        isStartupPrompt={tunePickerIsStartup}
+        terxList={terxList}
+        activeTunePath={matrix?.loaded_terx_path ?? null}
+        recentPaths={recentTunePaths}
+        promptOnStartup={promptOnStartup}
+        onTogglePromptOnStartup={(enabled) => {
+          setPromptOnStartup(enabled);
+          try {
+            localStorage.setItem(PROMPT_STARTUP_KEY, enabled ? "true" : "false");
+          } catch {
+            // ignore storage errors
+          }
+        }}
+        onSelectPath={handleLoadTerxPath}
+        onUploadFile={handleUploadTerxFile}
+        onRefreshList={handleRefreshTerxList}
+        onClose={() => setTunePickerOpen(false)}
+      />
 
       <LiveAlertToasts
         alerts={liveAlerts}

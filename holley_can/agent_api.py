@@ -413,6 +413,8 @@ def create_app(
         export_dirs=export_dirs,
         static_dir=STATIC_DIR,
     )
+    app.state.extra_allowed_dirs = extra_allowed_dirs
+    app.state.watch_dirs = watch_dirs
     register_all(app, ctx)
 
     return app

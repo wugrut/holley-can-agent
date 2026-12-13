@@ -216,6 +216,7 @@ export interface VeMatrixPayload {
 export interface TerxCalibrationSummary {
   path: string;
   filename: string;
+  folder?: string;
   filesize_bytes: number;
   mtime: number;
   checksum_verified: boolean;
@@ -223,6 +224,22 @@ export interface TerxCalibrationSummary {
   tune_comment?: string;
   wizard_version?: string;
   error?: string;
+}
+
+export interface PyWebviewBrowseResult {
+  status: "selected" | "cancelled" | "error";
+  path?: string;
+  message?: string;
+}
+
+declare global {
+  interface Window {
+    pywebview?: {
+      api?: {
+        browse_terx?: () => Promise<PyWebviewBrowseResult>;
+      };
+    };
+  }
 }
 
 export interface TerxDiscoverResponse {

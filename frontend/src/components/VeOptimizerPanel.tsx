@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { LiveChannel, TerxCalibrationSummary, TuneRevision, VeCell, VeMatrixPayload } from "../types/api";
+import type { LiveChannel, TuneRevision, VeCell, VeMatrixPayload } from "../types/api";
 import { CellDetailModal } from "./CellDetailModal";
 import { WotPullChart } from "./WotPullChart";
 
@@ -8,13 +8,11 @@ interface VeOptimizerPanelProps {
   channels: Record<string, LiveChannel>;
   includeLearn: boolean;
   boostExtrapolate: boolean;
-  terxList: TerxCalibrationSummary[];
   revisions: TuneRevision[];
   onToggleIncludeLearn: (checked: boolean) => void;
   onToggleBoostExtrapolate: (checked: boolean) => void;
   onResetOptimizer: () => void;
-  onLoadTerx: (path: string) => void;
-  onUploadTerx: (file: File) => void;
+  onOpenTunePicker: () => void;
   onExportTerx: () => Promise<void>;
   onRevertRevision: (id: string) => void;
   onAskGemini: (prompt: string) => void;
@@ -68,18 +66,15 @@ export function VeOptimizerPanel({
   channels,
   includeLearn,
   boostExtrapolate,
-  terxList,
   revisions,
   onToggleIncludeLearn,
   onToggleBoostExtrapolate,
   onResetOptimizer,
-  onLoadTerx,
-  onUploadTerx,
+  onOpenTunePicker,
   onExportTerx,
   onRevertRevision,
   onAskGemini,
 }: VeOptimizerPanelProps) {
-  const [terxOpen, setTerxOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [tableView, setTableView] = useState<"ve" | "spark">("ve");
   const [colorMode, setColorMode] = useState<"terminator" | "trim">("terminator");
@@ -89,7 +84,6 @@ export function VeOptimizerPanel({
   const [isDragging, setIsDragging] = useState(false);
   const dragMovedRef = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
-  const terxInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const onMouseUp = () => setIsDragging(false);
@@ -255,68 +249,15 @@ export function VeOptimizerPanel({
           </div>
         </div>
         <div className="panel-controls">
-          <div className="terx-dropdown-wrapper">
-            <button
-              type="button"
-              className="header-btn secondary-btn"
-              onClick={() => setTerxOpen((v) => !v)}
-              title="Load or upload a Holley .terx calibration file"
-            >
-              <span>📁</span> <span>{activeTuneName}</span>
-            </button>
-            {terxOpen && (
-              <div className="history-dropdown">
-                <div className="history-dropdown-header">
-                  <strong>HOLLEY .TERX CALIBRATIONS</strong>
-                  <span className="history-hint">Select to load base VE</span>
-                </div>
-                <div className="history-list">
-                  {terxList.length === 0 ? (
-                    <div className="history-item">No .terx files discovered on disk</div>
-                  ) : (
-                    terxList.map((cal) => (
-                      <button
-                        key={cal.path}
-                        type="button"
-                        className="history-item"
-                        onClick={() => {
-                          onLoadTerx(cal.path);
-                          setTerxOpen(false);
-                        }}
-                      >
-                        <strong>{cal.filename}</strong>
-                        <span>{cal.checksum_verified ? `CRC ${cal.crc}` : "Unverified"}</span>
-                      </button>
-                    ))
-                  )}
-                </div>
-                <div style={{ padding: 8, borderTop: "1px solid var(--border-color)" }}>
-                  <input
-                    ref={terxInputRef}
-                    type="file"
-                    accept=".terx"
-                    style={{ display: "none" }}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) {
-                        onUploadTerx(f);
-                        setTerxOpen(false);
-                      }
-                      e.target.value = "";
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="header-btn secondary-btn"
-                    style={{ width: "100%" }}
-                    onClick={() => terxInputRef.current?.click()}
-                  >
-                    ⬆️ Upload .terx From Laptop
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+          <button
+            type="button"
+            className={`header-btn secondary-btn ${!matrix?.loaded_terx_path ? "open-tune-highlight" : ""}`}
+            onClick={onOpenTunePicker}
+            title="Open or switch your Holley Terminator X (.terx) calibration file"
+          >
+            <span>{matrix?.loaded_terx_path ? "📁" : "📂"}</span>{" "}
+            <span>{matrix?.loaded_terx_path ? activeTuneName : "Open Tune (.terx)"}</span>
+          </button>
 
           <div className="history-dropdown-wrapper">
             <button
@@ -425,7 +366,7 @@ export function VeOptimizerPanel({
             </>
           ) : (
             <span className="onboarding-steps">
-              <strong>1.</strong> Connect Holley cable (click 🔌 CAN above) or drop a <code>.dl/.dlz</code> log
+              <strong>1.</strong> Open your <code>.terx</code> tune above, then connect CAN or drop a <code>.dl/.dlz</code> log
               &nbsp;→&nbsp; <strong>2.</strong> Review highlighted trims or drag-select cells for AI
               &nbsp;→&nbsp; <strong>3.</strong> Save <code>.terx</code> or Copy (<code>Ctrl+V</code>) into Terminator X.
             </span>
