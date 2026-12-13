@@ -1912,3 +1912,55 @@ body {
   outline-offset: -1px;
   background: rgba(245, 158, 11, 0.12) !important;
 }
+
+
+/* ─── Terminator X V3 2D Table Rainbow Heatmap & Royal Blue Axes ────────── */
+.ve-table-wrapper {
+  background: #000000;
+  border: 1px solid #2b2f3a;
+}
+
+.ve-table thead th,
+.ve-table tbody th {
+  background: linear-gradient(180deg, #1d4ed8 0%, #1e3a8a 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid #0b1120 !important;
+  font-weight: 700;
+}
+
+.ve-table td.ve-cell-terx {
+  color: #09090b !important;
+  font-weight: 700;
+  border: 1px solid rgba(0, 0, 0, 0.45) !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.ve-table td.ve-cell-terx .ve-val {
+  color: #09090b !important;
+  font-weight: 700;
+}
+
+.ve-table td.ve-cell-terx .ve-delta {
+  color: #09090b !important;
+  background: rgba(255, 255, 255, 0.65);
+  border-radius: 3px;
+  padding: 0 2px;
+  font-weight: 700;
+}
+
+.ve-table td.ve-cell-terx.ve-cell-live-primary {
+  outline: 3px solid #ffffff !important;
+  outline-offset: -3px;
+  box-shadow: 0 0 0 2px #000000, 0 0 14px rgba(255, 255, 255, 0.9) !important;
+}
+
+.ve-table td.ve-cell-terx.ve-cell-selected {
+  outline: 2px solid #ffffff !important;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px #000000 !important;
+}
+
+.panel-controls {
+  flex-wrap: nowrap;
+  gap: 6px;
+}

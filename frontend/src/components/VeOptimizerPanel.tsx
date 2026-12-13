@@ -46,6 +46,14 @@ function findBracketIndices(axis: number[], value: number): { nearest: number; l
   return { nearest, lo, hi };
 }
 
+function terminatorXRainbowColor(norm: number, reverse = false): string {
+  // Exact Terminator X V3 2D table spectrum:
+  // 0.0 -> Red (0deg) -> Orange -> Yellow -> Green (120deg) -> Cyan (185deg) -> Blue (235deg) -> Violet (280deg)
+  const t = Math.max(0, Math.min(1, reverse ? 1 - norm : norm));
+  const hue = t * 280;
+  return `hsl(${hue.toFixed(0)}, 92%, 52%)`;
+}
+
 function cellClass(cell: VeCell): string {
   if (cell.projected) return "ve-cell projected";
   if (cell.hits === 0) return "ve-cell empty";
@@ -74,6 +82,7 @@ export function VeOptimizerPanel({
   const [terxOpen, setTerxOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [tableView, setTableView] = useState<"ve" | "spark">("ve");
+  const [colorMode, setColorMode] = useState<"terminator" | "trim">("terminator");
   const [selectedCell, setSelectedCell] = useState<VeCell | null>(null);
   const [selAnchor, setSelAnchor] = useState<{ m: number; r: number } | null>(null);
   const [selEnd, setSelEnd] = useState<{ m: number; r: number } | null>(null);
@@ -192,6 +201,20 @@ export function VeOptimizerPanel({
     Number.isFinite(liveMap) &&
     liveRpm > 50;
 
+  const tableRange = useMemo(() => {
+    const vals: number[] = [];
+    for (const row of matrix?.rows || []) {
+      for (const c of row.cells) {
+        const v = tableView === "ve" ? c.recommended_ve : c.spark_deg;
+        if (typeof v === "number" && Number.isFinite(v)) vals.push(v);
+      }
+    }
+    if (vals.length === 0) return { min: 0, max: 100 };
+    const min = Math.min(...vals);
+    const max = Math.max(...vals);
+    return { min, max: max > min ? max : min + 1 };
+  }, [matrix, tableView]);
+
   const liveTrace = useMemo(() => {
     if (!liveActive || !matrix || !matrix.rows.length || !matrix.rpm_axis.length) {
       return null;
@@ -230,6 +253,14 @@ export function VeOptimizerPanel({
               title="View Base Spark Timing from loaded .terx overlaid with logged Knock Retard"
             >
               ⚡ Spark &amp; Knock
+            </button>
+            <button
+              type="button"
+              className="header-btn secondary-btn"
+              onClick={() => setColorMode((m) => (m === "terminator" ? "trim" : "terminator"))}
+              title="Toggle between Terminator X V3 Value Heatmap and Trim Error Heatmap"
+            >
+              {colorMode === "terminator" ? "🌈 Value" : "🎯 Trim"}
             </button>
           </div>
         </div>
@@ -497,10 +528,23 @@ export function VeOptimizerPanel({
                         ? "ve-cell ok"
                         : "ve-cell empty"
                       : cellClass(cell);
+                  const numericVal = tableView === "ve" ? cell.recommended_ve : cell.spark_deg;
+                  const useRainbow =
+                    colorMode === "terminator" &&
+                    typeof numericVal === "number" &&
+                    Number.isFinite(numericVal);
+                  const normVal = useRainbow
+                    ? (numericVal - tableRange.min) / (tableRange.max - tableRange.min)
+                    : 0;
+                  // Terminator X V3: Spark = Red(low boost timing) -> Violet(high vac timing); VE = Violet(low) -> Red(high)
+                  const rainbowBg = useRainbow
+                    ? terminatorXRainbowColor(normVal, tableView === "ve")
+                    : undefined;
                   return (
                     <td
                       key={`${cell.map_kpa}-${cell.rpm}`}
-                      className={`${sparkKnockCls}${liveCls}${selCls}`}
+                      className={`${useRainbow ? "ve-cell ve-cell-terx" : sparkKnockCls}${liveCls}${selCls}`}
+                      style={rainbowBg ? { backgroundColor: rainbowBg } : undefined}
                       onMouseDown={(e) => {
                         if (e.button !== 0) return;
                         if (e.shiftKey && selAnchor) {

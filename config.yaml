@@ -33,21 +33,22 @@ alerts:
   sensor_dropout_s: 1.0      # Seconds without update before alert
   can_error_rate_pct: 1.0    # Error frame percentage threshold
 
-# Vehicle Profile (defaults to 1980 Ford Fairmont Turbo 4.8L LS; edit for any Holley build)
+# Vehicle Profile (customize for your Holley Terminator X / X MAX build;
+# see config.fairmont.example.yaml for a complete turbo LS example)
 vehicle:
-  vehicle: "1980 Ford Fairmont 4-Door 'Boxtop' (Fox Platform)"
-  engine: "GM 4.8L Gen III LS (LM7/LR4)"
-  camshaft: "Elgin E-1840-P Sloppy Stage 2 (228/230 @ .050, .585/.585, 112 LSA) + PAC 1218"
-  turbo: "VS Racing 78/75 on Hooker BlackHeart Manifold + 3in FMIC"
-  ignition: "Stock LS CNP + NGK BR7EF @ 0.022in"
-  fuel_system: "Racetronix 420 LPH + 58 PSI Base (1:1 Boost-Ref) + Siemens Deka 80 lb/hr + Flex Fuel"
-  transmission: "GM 4L80E (Alto Red Eagle, TransGo HD2) + Yank 3600 RPM Stall"
-  rear_axle: "Ford 8.8-inch SN95 (3.73:1 ring & pinion)"
+  vehicle: "Holley Terminator X / X MAX EFI"
+  engine: "V8 / EFI Engine (configure in config.yaml)"
+  camshaft: "Custom / Stock"
+  turbo: "NA / Turbo / Supercharged"
+  ignition: "Holley EFI Controlled Ignition"
+  fuel_system: "58 PSI Base (1:1 Boost-Referenced) + High-Z Injectors"
+  transmission: "Manual / Electronic Automatic"
+  rear_axle: "3.73:1 (configure in config.yaml)"
   final_drive_ratio: 3.73
-  tire_diameter_in: 25.85
+  tire_diameter_in: 26.0
   limits:
     base_fuel_psi: 58.0
-    standard_boost_min_psi: 12.0
+    standard_boost_min_psi: 8.0
     standard_boost_max_psi: 15.0
     pump_blend_boost_cut_psi: 17.0
     max_e85_boost_psi: 20.0
@@ -77,7 +78,7 @@ api:
     - "http://localhost:5173"
 
 dashboard:
-  title: "1980 Ford Fairmont Turbo LS — Terminator X Max"
+  title: "Holley EFI Intelligence Copilot — Terminator X / X MAX"
   update_rate_ms: 50         # WebSocket push interval (20 Hz)
   gauges:
     - channel: rpm

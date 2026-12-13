@@ -1,0 +1,116 @@
+# =============================================================================
+# Holley CAN Agent — Configuration
+# =============================================================================
+
+can:
+  interface: holley          # Official Holley USB-to-CAN Cable (558-443 via WinUSB)
+  channel: HOLLEY_USBCAN_0   # WinUSB device channel
+  bitrate: 1000000           # 1 Mbit/s per HEFI spec
+  id_mask: 0xFFFFF800        # Mask to strip ECU serial from CAN IDs
+  receive_own_messages: false
+
+ecu:
+  # Serial number printed on the back of the ECU (decimal).
+  # Set to null for auto-detection at startup.
+  serial_number: null
+  type: terminator_x_max
+  # Firmware version hint (affects channel availability)
+  firmware: null
+
+storage:
+  database: ./data/holley_can.db
+  sample_rate_hz: 1          # Long-term storage downsample rate
+  retention_days: 90         # Automatic cleanup of old data
+  wal_mode: true             # SQLite WAL for concurrent access
+
+alerts:
+  enabled: true
+  lean_afr_offset: 0.5       # Trigger if wideband > target + this value
+  rich_afr_offset: 1.0       # Trigger if wideband < target - this value
+  timing_retard_deg: 3.0     # Trigger if timing drops > this from baseline
+  overboost_map_kpa: 218.5   # 17.0 PSI boost cut safety threshold (101.325 + 17.0 * 6.89476)
+  low_voltage_v: 13.0        # Battery voltage warning threshold
+  sensor_dropout_s: 1.0      # Seconds without update before alert
+  can_error_rate_pct: 1.0    # Error frame percentage threshold
+
+# Vehicle Profile (defaults to 1980 Ford Fairmont Turbo 4.8L LS; edit for any Holley build)
+vehicle:
+  vehicle: "1980 Ford Fairmont 4-Door 'Boxtop' (Fox Platform)"
+  engine: "GM 4.8L Gen III LS (LM7/LR4)"
+  camshaft: "Elgin E-1840-P Sloppy Stage 2 (228/230 @ .050, .585/.585, 112 LSA) + PAC 1218"
+  turbo: "VS Racing 78/75 on Hooker BlackHeart Manifold + 3in FMIC"
+  ignition: "Stock LS CNP + NGK BR7EF @ 0.022in"
+  fuel_system: "Racetronix 420 LPH + 58 PSI Base (1:1 Boost-Ref) + Siemens Deka 80 lb/hr + Flex Fuel"
+  transmission: "GM 4L80E (Alto Red Eagle, TransGo HD2) + Yank 3600 RPM Stall"
+  rear_axle: "Ford 8.8-inch SN95 (3.73:1 ring & pinion)"
+  final_drive_ratio: 3.73
+  tire_diameter_in: 25.85
+  limits:
+    base_fuel_psi: 58.0
+    standard_boost_min_psi: 12.0
+    standard_boost_max_psi: 15.0
+    pump_blend_boost_cut_psi: 17.0
+    max_e85_boost_psi: 20.0
+    max_rpm: 6800.0
+    min_coolant_f: 160.0
+
+ai:
+  model: gemini-4-hydrogen    # gemini-4-hydrogen, gemini-4-neon, gemini-4-carbon, or gemini-3.8-flash
+  max_history_turns: 12
+  temperature: 0.2
+
+paths:
+  watch_dirs:
+    - "G:/My Drive/Holley"    # Optional cloud-synced Holley folder (skipped if not mounted)
+  export_dirs:
+    - "."
+    - "G:/My Drive/Holley"    # Optional cloud mirror (ignored if drive is not mounted)
+  mirror_log_dir: "G:/My Drive/Holley/logs"
+
+api:
+  host: 127.0.0.1             # Loopback-only by default; set to 0.0.0.0 + lan_token for WiFi phone/tablet access
+  port: 8420
+  lan_token: null             # Optional shared secret (X-API-Token header) required for non-loopback POST requests
+  cors_origins:
+    - "http://127.0.0.1:8420"
+    - "http://localhost:8420"
+    - "http://localhost:5173"
+
+dashboard:
+  title: "1980 Ford Fairmont Turbo LS — Terminator X Max"
+  update_rate_ms: 50         # WebSocket push interval (20 Hz)
+  gauges:
+    - channel: rpm
+      label: "RPM"
+      min: 0
+      max: 7000
+      redline: 6800
+      unit: "rpm"
+    - channel: map_kpa
+      label: "MAP"
+      min: 0
+      max: 300
+      unit: "kPa"
+    - channel: afr_avg
+      label: "AFR"
+      min: 10
+      max: 20
+      target_channel: target_afr
+      unit: "AFR"
+    - channel: ignition_timing
+      label: "Timing"
+      min: -10
+      max: 45
+      unit: "°BTDC"
+    - channel: coolant_temp
+      label: "Coolant"
+      min: 100
+      max: 260
+      warning: 220
+      unit: "°F"
+    - channel: battery_voltage
+      label: "Battery"
+      min: 10
+      max: 16
+      warning_low: 13.0
+      unit: "V"
