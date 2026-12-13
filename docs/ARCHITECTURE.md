@@ -1,191 +1,158 @@
 # System Architecture — EFI Intelligence Copilot
 
-**System:** EFI Intelligence Copilot  
-**Version:** 2.0.0  
-**Architecture Style:** Layered, Event-Driven, Grounded Agentic AI Architecture  
-**Primary Target:** Holley Terminator X & Terminator X MAX (Agnostic Multi-ECU Core)
+**System:** Holley EFI Intelligence Copilot  
+**Version:** 3.0.0  
+**Architecture Style:** Layered, Event-Driven, Grounded Agentic AI Architecture (FastAPI + React/TypeScript + Native WebView2 Shell)  
+**Primary Target:** Holley Terminator X & Terminator X MAX (Generalized Multi-Build Core)
 
 ---
 
 ## 1. Architectural Philosophy
 
-EFI Intelligence Copilot separates low-level binary transport/file ingestion, mathematical filtering and optimization, grounded deterministic tools, and AI reasoning into strict, non-leaky tiers:
+Holley EFI Intelligence Copilot separates low-level binary transport/file ingestion, deterministic physics and VE optimization, grounded agent tools, and AI reasoning into strict, non-leaky tiers:
 
-```
+```text
 [ INGESTION & DATA SOURCES ]
-   ├── Binary Holley Datalogs (.dl / .dlz - V3 2512-byte & V6 4120-byte headers)
-   ├── Holley Global Calibration Files (.terx / .hefi)
-   ├── Real-time CAN 2.0B Frames (1 Mbit/s WinUSB / PCAN / SLCAN)
-   └── Zero-Touch AutoHandoffWatcher (1.5s background polling of Holley directories)
+   ├── Binary Holley Datalogs (.dl / .dlz — V3 2512-byte & V6 4120-byte headers, NumPy + LRU cache)
+   ├── Holley Terminator X Calibrations (.terx — Fuel 0x00A7 + Spark 0x00A1 + IEEE CRC-32)
+   ├── Real-Time CAN 2.0B Frames (1 Mbit/s Native WinUSB / PCAN / SLCAN / Virtual Simulator)
+   └── Zero-Touch AutoHandoffWatcher (automatic WinUSB yield/reclaim + 1.5s Holley folder watch)
    │
    ▼
-[ DETERMINISTIC PROCESSING & OPTIMIZATION TIER ]
-   ├── HolleyDatalogReader (Decompression, struct parsing, multi-channel extraction)
-   ├── Transient Filter (|dTPS/dt| <= 25%/s, ECT >= 160°F, DFCO rejection)
-   ├── 16x16 VE Matrix Optimizer (RPM vs MAP load binning, Learn table folding)
-   └── Mechanical Fuel System Auditor (P_fuel - P_boost == 58.0 PSI differential tracking)
+[ DETERMINISTIC PROCESSING, PHYSICS & OPTIMIZATION TIER ]
+   ├── HolleyDatalogParser (NumPy-accelerated .dl/.dlz decompression & multi-channel extraction)
+   ├── VETableOptimizer (4-cell bilinear attribution, |dTPS/dt| <= 25%/s, ECT >= 160°F, IAT <= 165°F,
+   │                     -3.0 PSI rail-sag interlock, Learn folding, add-only boost safety extrapolation)
+   ├── StartupBaseTuneBuilder (offline first-fire 16x16 Base VE/Spark/AFR physics, IDC% & MAP preflight,
+   │                           cold-start/idle/4L60E/4L80E schedules, bilinear .terx patcher)
+   └── PostPullDetector & AlertEngine (WOT slicing, 1:1 rail differential, Bank 1/2 imbalance, knock advice)
    │
    ▼
 [ GROUNDED TOOL EXECUTION TIER ]
-   ├── get_vehicle_specs()      (Injects verified vehicle invariants: 4.8L LS, Sloppy S2, 78/75)
-   ├── audit_fuel_system()      (Evaluates rail delta pressure vs boost and injector safety)
-   ├── get_ve_recommendations() (Generates 16x16 matrix with sample counts and rich/lean deltas)
-   └── analyze_datalog()        (Decompresses and summarizes WOT pulls, boost ramps, and AFR tracking)
+   ├── get_vehicle_specs()            (Active config.yaml build profile)
+   ├── audit_fuel_system()            (1:1 boost-referenced rail differential & injector safety)
+   ├── get_ve_recommendations()       (16x16 VE matrix, sample counts, rich/lean & boost-extrapolated cells)
+   ├── analyze_datalog()              (WOT pulls, boost ramps, wideband tracking, knock retard)
+   └── list_available_datalogs()      (Discovered local & synced Holley datalogs)
    │
    ▼
-[ AGENTIC AI REASONING TIER (google-genai SDK) ]
-   ├── Google Gemini 4 (Hydrogen / Neon / Carbon) & 3.8 Flash with Function Calling
-   ├── Offline Deterministic Fallback Engine (when API key is absent)
+[ AGENTIC AI REASONING TIER (google-genai SDK + DPAPI Key Store) ]
+   ├── Google Gemini 4 (Hydrogen / Neon / Carbon) & 3.8 Flash (45s timeout + fallback chain)
+   ├── Offline Deterministic Fallback Engine (explicit fallback badge when API key/network absent)
    └── Conversational Calibration Co-Driver
    │
    ▼
-[ TWO-PANEL TUNING & EXPLANATION STUDIO UI ]
-   ├── Left: Gemini Calibration Co-Driver, quick prompt chips, file dropzone, audio alerts
-   └── Right: 16x16 VE Heatmap Table, Fold Learn toggle, 1-Click "Copy 16x16 VE (Ctrl+V)"
+[ THREE-WORKSPACE NATIVE DESKTOP & WEB UI (Vite + React 19 + TypeScript + pywebview) ]
+   ├── Startup Open-Tune (.terx) Prompt Modal (discovered tunes + native Win32 file picker + drag/drop)
+   ├── ⚡ Live Dash      — Customizable digital HUD, 4 presets, circuit fault badges, pre-pass checklist
+   ├── 🎯 Tuning Studio  — Markdown Gemini 4 chat + Terminator X V3 Rainbow 16x16 VE / Spark & Knock grid
+   └── 🛠️ Startup Tune   — New-build safe first-fire generator, IDC preflight, Studio loader & .terx patcher
 ```
 
 ---
 
 ## 2. Directory & Package Structure
 
-The production codebase is organized cleanly under `holley_can/`:
-
 ```text
 holley-can-agent/
-├── Holley_EFI_Copilot.exe      # Single standalone Windows executable (~35 MB)
-├── portable_entry.py           # PyInstaller entrypoint routing to Studio or CLI
-├── build_portable.py           # Automated PyInstaller packaging script
-├── requirements.txt            # Python dependencies (google-genai, fastapi, uvicorn, etc.)
+├── portable_entry.py               # PyInstaller console-free entrypoint routing to Desktop/Web or CLI
+├── build_portable.py               # PyInstaller (--noconsole) + Portable ZIP + Google Drive sync builder
+├── config.yaml                     # Generic Holley Terminator X / X MAX default configuration
+├── config.fairmont.example.yaml    # Example custom build profile (1980 Ford Fairmont Turbo 4.8L LS)
+├── requirements.txt                # Python dependencies (fastapi, uvicorn, google-genai, pywebview, etc.)
 │
-├── holley_can/                 # Core Python Package
-│   ├── __init__.py
-│   ├── gemini_agent.py         # Google Gemini 4 integration & grounded tool declarations
-│   ├── tune_optimizer.py       # 16x16 VE calculation, transient filter, AutoHandoffWatcher
-│   ├── datalog_reader.py       # Holley .dl / .dlz binary decompression & parser
-│   ├── agent_api.py            # FastAPI REST endpoints, WebSocket broker, auto-watch coordinator
-│   ├── live_monitor.py         # Real-time CAN 2.0B listener & telemetry collector
-│   ├── holley_usb.py           # Native WinUSB transport for official Holley 558-443 cable
-│   ├── config.py               # Hardware profiles, vehicle specs, and baseline constants
-│   ├── protocol.py             # 29-bit HEFI arbitration ID decoding & IEEE-754 float unpacking
-│   └── static/                 # Streamlined Two-Panel Studio Web Assets
-│       ├── index.html          # Studio interface layout
-│       ├── style.css           # Modern dark-mode performance styling
-│   ├── bootstrap.py            # Canonical FastAPI + CANListener + storage runtime assembly
-│   ├── desktop.py              # Native pywebview (Edge WebView2) desktop window shell
-│   ├── schemas.py              # Typed Pydantic REST API request/response contracts
-│   └── static/                 # Compiled Vite + React + TypeScript bundle (built from frontend/)
+├── holley_can/                     # Core Python Backend Package
+│   ├── bootstrap.py                # Canonical FastAPI + CANListener + Storage + AlertEngine assembly
+│   ├── desktop.py                  # pywebview Edge WebView2 shell + STA Win32 .terx file picker bridge
+│   ├── agent_api.py                # FastAPI app factory, WebSocket broadcaster, optional LAN token guard
+│   ├── schemas.py                  # Typed Pydantic REST API request/response contracts
+│   ├── key_store.py                # Windows DPAPI server-side encrypted Gemini API key persistence
+│   ├── security.py                 # Path allow-listing and upload filename sanitization
+│   ├── dl_parser.py                # NumPy-vectorized Holley .dl/.dlz binary decompressor & LRU cache
+│   ├── terx_parser.py              # Reverse-engineered .terx parser/writer (Fuel 0x00A7, Spark 0x00A1, CRC-32)
+│   ├── gemini_agent.py             # Google Gemini 4 client, tool dispatch, 45s timeout & fallback chain
+│   ├── agent_tools.py              # Grounded deterministic tool implementations for Gemini
+│   ├── copilot_service.py          # Offline deterministic calibration rule engine
+│   ├── listener.py                 # Real-time CAN 2.0B listener & frame routing
+│   ├── protocol.py                 # 29-bit HEFI/Racepak arbitration decoding & circuit fault bitfields
+│   ├── alerts.py                   # Live safety alert engine
+│   ├── storage.py                  # Async SQLite WAL time-series & alert persistence
+│   ├── tuning/
+│   │   ├── ve_optimizer.py         # 16x16 bilinear VE optimizer, autosave, revisions & startup baseline loader
+│   │   ├── startup_builder.py      # Offline physics Startup Tune generator, resampler & printable HTML guide
+│   │   ├── post_pull.py            # WOT scorecard, pull-to-pull comparison & Bank 1/2 imbalance checks
+│   │   ├── vehicle_physics.py      # Fuel rail delta, converter slip, transport delay & spec normalization
+│   │   └── watcher.py              # AutoHandoffWatcher (automatic WinUSB yield/reclaim + datalog watch)
+│   ├── routes/
+│   │   ├── telemetry.py            # /, /api/health, live channels, diagnostics, no-store cache headers
+│   │   ├── hardware.py             # Adapter discovery, status, reconnect & diagnostic log export
+│   │   ├── optimizer.py            # 16x16 VE matrix, reset, revisions, autosave & HTML session report
+│   │   ├── terx.py                 # .terx discover (with folder metadata), load, upload, export & download
+│   │   ├── startup.py              # Startup Tune presets, generate, apply_studio, patch_terx & export_guide
+│   │   ├── copilot.py              # Gemini 4 ask, DPAPI key update, model switch, chat reset & status
+│   │   ├── session_log.py          # Datalog upload, listing & historical session endpoints
+│   │   └── websocket.py            # /ws live telemetry, alerts & auto-pull/auto-tune broadcast
+│   └── static/                     # Compiled production frontend bundle (built from frontend/)
 │
-├── docs/                       # Engineering Specifications & Protocols
-│   ├── AI_ARCHITECTURE.md      # Grounded AI design, safety firewalls, prompt strategies
-│   ├── ARCHITECTURE.md         # Full system architecture (this document)
-│   ├── CAN_PROTOCOL.md         # Holley HEFI 29-bit CAN 2.0B broadcast specification
-│   ├── DIAGNOSTICS.md          # Diagnostic rules, anomaly detection, and evidence chains
-│   ├── FIELD_GUIDE_TUNING_LAPTOP.md # Tuning laptop connection & field workflow
-│   ├── HARDWARE_SUPPORT.md     # USB-to-CAN adapter compatibility & setup
-│   ├── PRODUCT.md              # Product requirements, vision, and philosophy
-│   └── ROADMAP.md              # Project status and implementation milestones
+├── frontend/                       # Vite + React 19 + TypeScript UI
+│   └── src/
+│       ├── App.tsx                 # Top-level state, WebSocket wiring, 3-tab router & startup prompt flow
+│       ├── components/
+│       │   ├── Header.tsx          # 3-tab nav, clickable CAN Connection Manager drawer, DPAPI AI key drawer
+│       │   ├── TunePickerModal.tsx # Startup & switcher .terx picker (Win32 browse, drag/drop, search, recent)
+│       │   ├── StartupTunePanel.tsx# New-build Startup Tune tab (presets, form, IDC audit, rainbow tables)
+│       │   ├── VeOptimizerPanel.tsx# Terminator X V3 Rainbow 16x16 VE/Spark grid, live tracer, drag-select
+│       │   ├── CopilotPanel.tsx    # Gemini 4 chat with MarkdownBody, auto-scroll & quick tuner prompts
+│       │   ├── MarkdownBody.tsx    # XSS-safe Markdown renderer for AI calibration responses
+│       │   ├── LiveDash.tsx        # Full-screen digital gauge HUD + presets + circuit faults
+│       │   ├── WotPullChart.tsx    # Multi-trace WOT pull telemetry canvas
+│       │   └── CellDetailModal.tsx # Detailed single-cell inspector & Gemini handoff
+│       ├── hooks/useTelemetrySocket.ts
+│       ├── services/api.ts
+│       └── styles/app.css          # Matte carbon / gunmetal + Holley crimson + Terminator X rainbow styles
 │
-└── tests/                      # Automated Test Suite (111 unit tests passing)
-    ├── test_gemini_agent.py    # Unit tests for Gemini tools and offline fallback
-    ├── test_tune_optimizer.py  # Unit tests for VE calculation, transient filter, and watcher
-    ├── test_datalog_reader.py  # Unit tests for .dl/.dlz binary decoding
-    └── test_protocol.py        # Unit tests for CAN unpacking and signal validation
+├── app/hardware/                   # Hardware transport factory, WinUSB cable driver & detection utilities
+└── tests/                          # Automated Test Suite (163 tests passing)
 ```
 
 ---
 
 ## 3. Core Component Architectures
 
-### 3.1 Grounded Gemini Agent Service (`holley_can/gemini_agent.py`)
+### 3.1 Native Desktop Shell & Win32 File Picker (`holley_can/desktop.py`)
+- Launches Uvicorn on a daemon thread, polls `/api/health`, opens a dark-themed `pywebview` Edge WebView2 window (`--noconsole` / `runw.exe`), and sets `server.should_exit = True` on window close so no background processes or WinUSB locks linger.
+- Exposes `DesktopJsApi.browse_terx()` to JavaScript (`window.pywebview.api.browse_terx()`), running `comdlg32.GetOpenFileNameW` on a dedicated STA-initialized thread starting in the user's Holley folder. Explicitly user-selected folders are authorized in `app.state.extra_allowed_dirs` so saving `<tune>_copilot_vN.terx` writes right alongside the original tune.
 
-The AI reasoning engine uses the official `google-genai` SDK targeting **Gemini 4 Hydrogen** (default), **Gemini 4 Neon**, **Gemini 4 Carbon**, or **Gemini 3.8 Flash**:
+### 3.2 16×16 VE Optimizer (`holley_can/tuning/ve_optimizer.py`)
+- Uses **4-cell bilinear attribution** matching Holley Terminator X ECU interpolation across adjacent MAP and RPM breakpoints.
+- Rejects transients ($|d\text{TPS}/dt| > 25\%/\text{s}$, $|d\text{MAP}/dt| > 65\text{ kPa/s}$), cold coolant ($\text{ECT} < 160^\circ\text{F}$), heat-soaked MAT ($\text{IAT} > 165^\circ\text{F}$), DFCO, and staging intervals.
+- Enforces `-3.0 PSI` fuel-pressure differential sag interlock (never recommends adding VE when rail pressure drops), caps per-pass cell moves at `±5%`, supports opt-in **Add-Only Boost Safety Extrapolation** (`>105 kPa`), thread-safe locking (`RLock`), revision snapshots, and `./data/ve_session_autosave.json` session persistence.
 
-* **Safety Invariant:** The LLM is never given direct access to operating system sockets or CAN hardware.
-* **Deterministic Function Calling:** All data is provided through four strictly declared tools:
-  1. `get_vehicle_specs()`: Returns the validated 1980 Fairmont platform specifications:
-     - GM 4.8L Iron-Block Gen III LS (LM7/LR4)
-     - Elgin Sloppy Stage 2 Cam (228/230 @ .050", .585"/.585", 112 LSA)
-     - VS Racing 78/75 cast turbocharger on Hooker BlackHeart manifold
-     - 58.0 PSI mechanical base fuel rail pressure with 1:1 boost reference
-     - Siemens Deka 80 lb/hr injectors, Continental Flex Fuel sensor
-     - GM 4L80E transmission, Yank 3600 stall, Sloppy Transbrake staging
-  2. `audit_fuel_system(session_id, min_map_kpa)`:
-     Audits effective differential fuel pressure ($P_{\text{differential}} = P_{\text{fuel}} - P_{\text{boost}}$) across boost pull windows. Enforces the $58.0 \pm 3.0\text{ PSI}$ invariant.
-  3. `get_ve_recommendations(session_id, apply_learn)`:
-     Calculates cell-by-cell 16×16 VE correction matrix, steady-state sample counts, and rich/lean deltas.
-  4. `analyze_datalog(file_path)`:
-     Decompresses and extracts WOT performance metrics, boost ramp rates, AFR tracking, and knock retard events.
+### 3.3 Physics-Based Startup Tune Generator (`holley_can/tuning/startup_builder.py`)
+- Computes tailored 16-point MAP & RPM axes, conservative safe-rich (`+6–8%`) **16×16 Base Fuel VE**, conservative **16×16 Base Spark Timing** (with cam-adjusted idle advance, cruise vacuum advance, and fuel/intercooler-scaled boost retard), and **16×16 Target AFR** tables purely offline.
+- Runs preflight hardware sizing math (estimated FWHP, pressure-corrected injector flow, estimated peak IDC%, and MAP sensor headroom) and generates cold-start/cranking/IAC schedules, 4L60E/4L80E shift baselines, and Terminator X V3 Wizard checklists.
+- Supports direct Studio loading (`load_startup_baseline`), bilinear resampling onto an existing `.terx` file's axes (`update_ve_table` + `update_spark_table` with CRC-32 recalculation), and standalone HTML guide export.
 
-* **Offline Deterministic Fallback:**
-  When no `GEMINI_API_KEY` is configured, `GeminiAgentService` gracefully falls back to deterministic rule analysis. The user receives complete, instant engineering audits without crashing or blocking.
-
-### 3.2 16×16 VE Optimizer & Transient Filter (`holley_can/tune_optimizer.py`)
-
-Automotive calibrations require high-purity steady-state data. Naive averaging of raw datalogs contaminates VE cells with transient accelerator pump shots and cold enrichment.
-
-The optimizer executes the following pipeline:
-1. **Transient Elimination:**
-   - Calculates throttle derivative: $\frac{d\text{TPS}}{dt}$.
-   - Discards all samples where $|\frac{d\text{TPS}}{dt}| > 25\% / \text{s}$.
-2. **Thermal Lockout:**
-   - Discards all samples where $\text{Coolant Temp} < 160^\circ\text{F}$.
-3. **DFCO Rejection:**
-   - Discards samples where throttle is closed ($\text{TPS} < 1\%$) while RPM remains elevated.
-4. **Load Bin Mapping:**
-   - Maps valid samples into the Holley 16×16 grid:
-     - RPM Bins: `[800, 1200, 1600, 2000, 2400, 2800, 3200, 3600, 4000, 4500, 5000, 5500, 6000, 6500, 7000, 7500]`
-     - MAP Bins: `[20, 30, 40, 50, 60, 70, 80, 90, 100, 120, 140, 160, 180, 200, 220, 240]` kPa.
-5. **Learn Table Folding:**
-   $$\text{VE}_{\text{Recommended}} = \text{VE}_{\text{Base}} \times \left(1.0 + \frac{\text{ClosedLoopLearn}_{\%}}{100}\right)$$
-6. **Instant Export:**
-   Outputs tab-delimited text to `COPY 16x16 VE TABLE (CTRL+V).txt` for direct paste into Holley software.
-
-### 3.3 Zero-Touch AutoHandoffWatcher (`holley_can/tune_optimizer.py`)
-
-To eliminate manual file picking during dyno sessions or track passes, `AutoHandoffWatcher` runs in an asynchronous background daemon thread:
-- Checks file timestamps and hashes across:
-  - `%USERPROFILE%\Documents\Holley\Terminator X V3\Data Logs\`
-  - `%USERPROFILE%\OneDrive\Documents\Holley\Terminator X V3\Data Logs\`
-  - `%USERPROFILE%\Documents\Holley\Terminator X V3\Global Files\`
-  - `G:\My Drive\Holley\`
-  - Removable SD cards / USB flash drives (`D:`, `E:`, `F:`, `G:`, `H:`)
-- When a new file is written by Holley software (e.g. after a pull):
-  1. Decompresses and parses the log within $50\text{ ms}$.
-  2. Updates 16×16 VE table recommendations.
-  3. Writes `COPY 16x16 VE TABLE (CTRL+V).txt`.
-  4. Triggers automatic Gemini run audit.
-  5. Broadcasts the update to the browser UI via WebSocket and triggers an audio chime.
-
-### 3.4 Standalone Executable Packaging (`build_portable.py`)
-
-To ensure flawless execution on the tuning laptop without requiring Python or administrative setup:
-- PyInstaller compiles `portable_entry.py` into a single standalone `.exe` (`Holley_EFI_Copilot.exe`).
-- Bundles:
-  - Python 3.12 embedded interpreter
-  - `fastapi`, `uvicorn`, `google-genai`, `python-multipart`
-  - HTML/CSS/JS frontend assets into `sys._MEIPASS`
-- Runtime path resolver:
-  - Reads bundled static assets from `sys._MEIPASS`.
-  - Writes outputs (`COPY 16x16 VE TABLE (CTRL+V).txt`, logs, config) to `sys.executable` directory.
-- Double-clicking the `.exe` automatically spawns the background server, opens the native Edge WebView2 desktop window (`pywebview`, with `--browser` / `--no-browser` fallback), and activates the auto-handoff watcher.
+### 3.4 Automatic WinUSB Handoff (`holley_can/tuning/watcher.py`)
+- Monitors `Terminator X.exe` process locks: cleanly stops live Holley WinUSB streaming when Terminator X opens and automatically reclaims the cable after it closes.
+- Watches `Documents\Holley\Terminator X V3\Data Logs\`, OneDrive, configured `watch_dirs`, and removable SD cards every `1.5 s` using `asyncio.to_thread` so disk I/O never stalls telemetry broadcasts.
 
 ---
 
 ## 4. Hardware Transport Abstraction
 
-The physical CAN layer retains multi-adapter support for users capturing live telemetry:
-
 | Adapter | Backend Driver | Protocol | Status |
 |:---|:---|:---|:---|
-| **Holley 558-443 USB-CAN** | Native WinUSB (`holley_usb.py`) | HEFI 29-bit CAN 2.0B | `VERIFIED` |
+| **Holley 558-443 USB-CAN** | Native WinUSB (`app/hardware/`) | HEFI 29-bit CAN 2.0B + Read-Only RPC | `VERIFIED` |
 | **PEAK PCAN-USB** | `python-can` (`pcan`) | 29-bit CAN 2.0B @ 1 Mbps | `VERIFIED` |
 | **CANable / CANable Pro** | `python-can` (`slcan`) | 29-bit CAN 2.0B @ 1 Mbps | `VERIFIED` |
-| **Virtual Simulator** | Pure Python generator | Injected anomaly profiles | `VERIFIED` |
+| **Virtual Simulator** | Pure Python generator | Multi-cycle telemetry profiles | `VERIFIED` |
 
 ---
 
 ## 5. Security & Safety Firewalls
 
-1. **Read-Only Safety Invariant:** Under no circumstances does the application issue write packets, flash commands, or configuration overrides to the vehicle's ECU.
-2. **API Key Isolation:** Gemini API keys are entered by the user in the browser and stored strictly in browser `localStorage`. They are never sent to external third parties or committed to version control.
-3. **Local Loopback Only:** By default, the FastAPI server binds to `127.0.0.1:8420` to prevent unintended local network exposure.
+1. **Read-Only ECU Safety Invariant:** Under no circumstances does the application issue ECU flash commands or write packets over CAN. All `.terx` exports/patches write brand-new versioned local files (`*_copilot_vN.terx` / `*_startup_vN.terx`) with verified IEEE 802.3 CRC-32 checksums.
+2. **Server-Side DPAPI Key Storage (`holley_can/key_store.py`):** Gemini API keys are encrypted per-user with Windows DPAPI on disk and never stored in browser `localStorage` (legacy browser keys are migrated and purged automatically on startup).
+3. **Loopback Default & Optional LAN Guard:** FastAPI binds to `127.0.0.1:8420` by default; optional `api.lan_token` / `HOLLEY_API_TOKEN` enforces `X-API-Token` authentication on non-loopback mutating requests.
+4. **Path Allow-Listing (`holley_can/security.py`):** Local `.terx`/datalog endpoints validate extensions and enforce permitted root folders (plus folders explicitly chosen by the local user via the Win32 desktop file picker).

@@ -1,133 +1,64 @@
 # Product Requirements & Philosophy — EFI Intelligence Copilot
 
-**Target Platform:** Holley Terminator X & Terminator X MAX (with future EFI platform extensibility)  
-**Status:** In Active Production / Field Testing  
-**Last Updated:** November 2026
+**Target Platform:** Holley Terminator X & Terminator X MAX (Generalized Multi-Build EFI Core)  
+**Status:** Active Production / Field Testing  
+**Last Updated:** December 2026
 
 ---
 
 ## 1. Product Mission & Vision
 
-**EFI Intelligence Copilot** is an AI-powered calibration companion, diagnostic auditor, and decision-support layer designed specifically for aftermarket engine management systems—headlined by the Holley Terminator X and Terminator X MAX.
+**Holley EFI Intelligence Copilot** is an AI-powered calibration companion, startup-tune builder, live digital HUD, and diagnostic auditor built around **Holley Terminator X / Terminator X MAX** as its blueprint.
 
 ### Core Philosophy
 
 > **Holley provides ECU control and raw data capture.**  
-> **EFI Intelligence Copilot explains what the data means, optimizes 16×16 VE fuel tables, identifies mechanical and sensor anomalies, audits boost-referenced fuel systems, and acts as an expert calibration co-driver.**
+> **EFI Intelligence Copilot gets new builds running safely, explains what live and logged data mean, optimizes 16×16 Fuel VE & Spark tables, catches mechanical/fuel-system faults early, and acts as an expert calibration co-driver.**
 
-The product is **NOT** a replacement for Holley EFI software, nor does it attempt to flash tunes directly into the ECU. Instead, it eliminates the bottleneck faced by grassroots racers and dyno tuners: **data richness paired with interpretation poverty**. Rather than squinting at squiggly datalog lines across hundreds of megabytes of binary logs, Copilot automatically extracts Wide-Open Throttle (WOT) pulls, verifies critical fuel rail pressure tracking, filters transient pedal noise, recalculates the entire 16×16 VE table, and generates plain-language, engineering-grounded explanations.
+The product is **NOT** an autonomous ECU flasher. Instead, it eliminates the gap between raw data capture and confident tuning decisions — whether you are firing a brand-new engine for the first time or dialing in high-boost passes at the track.
 
 ---
 
-## 2. Core User Experience & Zero-Touch Workflow
+## 2. Core User Workflows
 
-The user experience centers on a fast, hands-free loop designed for the tuning laptop:
+### Workflow A: Existing Build — Open Tune, Log & Refine
+1. **Launch & Open Tune Prompt:** Double-click `Holley_EFI_Copilot.exe` (console-free native desktop window). The **Open Terminator X Tune (`.terx`)** modal opens automatically so you can pick a discovered calibration, browse your PC via the native Windows file picker, or drag-and-drop a `.terx` file.
+2. **Connect or Auto-Watch:** Click **`🔌 CAN / Auto-Watch`** in the header to stream live from the Holley 558-443 cable (or run the offline Simulator Demo), or let `AutoHandoffWatcher` automatically yield the cable to `Terminator X.exe` and ingest saved `.dl`/`.dlz` datalogs in `<1.5 s`.
+3. **Inspect & Optimize:** Watch the live operating-cell tracer move across the Terminator X V3 rainbow 16×16 table, inspect trims/knock, drag-select any block of cells for Gemini 4 zone analysis, and toggle **Fold Fuel Learn %** or **Boost Safety (+Fuel)**.
+4. **Save or Paste:** Click **`💾 Save .terx Tune`** (writes a brand-new CRC-32-verified `<tune>_copilot_vN.terx` right next to your original tune) or **`📋 Copy VE (Ctrl+V)`** straight into Terminator X V3.
 
-```
-  ┌─────────────────────────┐
-  │  1. Zero-Touch Auto-Run │  Double-click Holley_EFI_Copilot.exe on laptop.
-  │     Background Watcher  │  Automatically monitors Holley Data Logs & tunes.
-  └────────────┬────────────┘
-               ▼
-  ┌─────────────────────────┐
-  │  2. Dyno Pull / Pass    │  Do your pull; Holley software saves .dl / .dlz log.
-  │     Instant Acquisition │  Copilot detects the file in <1.5s.
-  └────────────┬────────────┘
-               ▼
-  ┌─────────────────────────┐
-  │  3. Transient Filtering │  Discards TPS tip-in/tip-out spikes (>25%/s) and
-  │     & VE Optimization   │  cold coolant (<160°F). Folds Learn into 16×16 VE table.
-  └────────────┬────────────┘
-               ▼
-  ┌─────────────────────────┐
-  │  4. 1-Click Copy/Paste  │  Click "Copy 16×16 VE (Ctrl+V)" and paste directly
-  │     into Holley Tune    │  into the Holley Terminator X Base Fuel Table.
-  └────────────┬────────────┘
-               ▼
-  ┌─────────────────────────┐
-  │  5. Gemini AI Audit     │  Gemini 4 reviews fuel system tracking (58 PSI rail delta),
-  │     & Interactive Chat  │  boost ramp rate, and knock risk with grounded tools.
-  └─────────────────────────┘
-```
+### Workflow B: New Build — Safe First-Fire Startup Tune
+1. Click the **`🛠️ Startup Tune`** tab (or **🛠️ New Build? Startup Tune** inside the startup prompt).
+2. Choose a starter preset or enter engine, cam, boost/MAP, fuel/injector, trigger, and transmission specs.
+3. Review the automatic **Preflight IDC% & MAP Headroom Audit**, conservative safe-rich **16×16 Base VE**, **Base Spark**, **Target AFR**, **Cold-Start / Idle / Transmission schedules**, and **Terminator X V3 Wizard Checklist**.
+4. Click **`🎯 Load Into Tuning Studio`**, **`💾 Patch Into .terx`**, **`📋 Copy VE / Spark / AFR`**, **`✨ Ask Gemini Review`**, or **`📄 Printable Guide`**.
 
 ---
 
 ## 3. Strict Safety & Engineering Principles
 
-These rules are mandatory, enforced by code architecture, and non-negotiable:
-
-### Principle 1: Zero Calibration Writes (Read-Only Safety Invariant)
-* The software is **strictly read-only** with respect to vehicle hardware, CAN bus communication, and ECU firmware.
-* Autonomous CAN write packets, tune flashing, or EEPROM modification are strictly forbidden.
-* Calibration changes are applied safely by the user via copy-paste into official Holley software.
-
-### Principle 2: Deterministic Foundation First, AI Interpretation Second
-* The AI layer does **not** hallucinate sensor values or guess calibrations.
-* Pipeline architecture:
-  $$\text{Datalog / CAN} \rightarrow \text{Deterministic Filtering} \rightarrow \text{Mathematical VE Calculation} \rightarrow \text{Grounded Tools} \rightarrow \text{Gemini AI Commentary}$$
-* The Gemini LLM accesses data exclusively through deterministic inspection tools (`get_vehicle_specs`, `audit_fuel_system`, `get_ve_recommendations`, `analyze_datalog`).
-* When no API key is provided, the application continues to run seamlessly using its built-in rule engine.
-
-### Principle 3: Absolute Distinction Between Observation and Inference
-* The studio UI strictly separates and labels:
-  - **Observed Data:** Exact measured values, units, and timestamps.
-  - **Calculated Metrics:** Fuel rail delta pressure ($P_{\text{fuel}} - P_{\text{boost}}$), AFR error percentage, rate of TPS change.
-  - **Inferred Condition:** Diagnostic findings (e.g. "Fuel Pump Capacity Exhausted", "False Knock Event").
-  - **Action Items:** Practical mechanical checks before modifying ignition or fuel tables.
+1. **Zero ECU Flashing (Read-Only CAN Invariant):** Never writes calibration packets or flashes ECU EEPROM over CAN. All `.terx` outputs are non-destructive versioned local files (`*_copilot_vN.terx`, `*_startup_vN.terx`) with recomputed IEEE 802.3 CRC-32 checksums.
+2. **Deterministic Physics First, AI Second:** All VE math, transient/thermal/rail-pressure filtering, IDC% sizing, and startup baseline tables run deterministically offline in Python. Gemini 4 reads live/logged numbers exclusively through grounded tools.
+3. **Conservative First-Fire & Pass Safeguards:**
+   - Startup Base VE includes a `+6–8%` rich safety buffer under load; Startup Spark uses conservative timing and boost retard.
+   - VE Optimizer caps per-pass cell changes at `±5%`, holds low-sample cells (`<5` steady hits), enforces a `-3.0 PSI` fuel-pressure sag interlock, and keeps boost extrapolation strictly add-only (`+fuel`).
 
 ---
 
 ## 4. Feature Matrix
 
-### Feature A: Streamlined Two-Panel Tuning & Explanation Studio
-* **Left Panel (Gemini AI Calibration Co-Driver):**
-  - Conversational interface powered by Google Gemini 4 (`google-genai` SDK).
-  - Quick-prompt diagnostic chips: "Audit Fuel System", "Optimize 16×16 VE Table", "WOT Health Check", "Detect Knock & Timing Retard".
-  - Interactive file dropzone supporting drag-and-drop `.dl`, `.dlz`, `.terx`, and `.hefi` files.
-  - Browser-side audio alert when new datalogs are processed.
-* **Right Panel (16×16 VE Heatmap Table & Scorecard):**
-  - Color-coded VE correction heatmap (rich vs lean deltas).
-  - Cell-by-cell steady-state sample count display.
-  - Toggle to fold Holley Closed-Loop Learn table directly into VE Base.
-  - **1-Click "Copy 16×16 VE (Ctrl+V)" button**: Formats the entire 16×16 matrix into tab-delimited text ready for instant paste into Holley software.
-  - WOT Performance Scorecard banner with peak boost, AFR tracking, and fuel safety indices.
-
-### Feature B: Zero-Touch Auto-Pilot File Watcher
-* Background thread (`AutoHandoffWatcher`) polling every 1.5 seconds across:
-  - `%USERPROFILE%\Documents\Holley\Terminator X V3\Data Logs\`
-  - `%USERPROFILE%\OneDrive\Documents\Holley\Terminator X V3\Data Logs\`
-  - `%USERPROFILE%\Documents\Holley\Terminator X V3\Global Files\`
-  - `G:\My Drive\Holley\`
-  - Removable USB drives and SD cards (`D:`, `E:`, `F:`, `G:`, `H:`)
-* Automatically parses new logs, updates the studio over WebSockets, and writes `COPY 16x16 VE TABLE (CTRL+V).txt` right next to the executable.
-
-### Feature C: Binary Datalog Parser (`.dl` and `.dlz`)
-* Native decompression and parsing of Holley binary log formats:
-  - Terminator X V3 (2,512-byte headers).
-  - Holley EFI V6 (4,120-byte headers).
-* Full channel extraction: RPM, MAP, TPS, Target AFR, Measured AFR, Closed-Loop Compensation, Learn Status, Fuel Pressure, Coolant Temp, MAT/IAT, Ignition Timing, Knock Retard, Battery Voltage.
-
-### Feature D: Deterministic 16×16 VE Optimizer
-* Maps raw datalog samples into standard 16×16 Holley RPM vs MAP load bins.
-* Transient rejection filter:
-  - Discards samples where $|d\text{TPS}/dt| > 25\%/\text{s}$ (accelerator pump transients).
-  - Discards samples where $\text{ECT} < 160^\circ\text{F}$ (cold enrichment warm-up).
-  - Discards deceleration fuel cut-off (DFCO) events.
-* Computes weighted cellular corrections with sample confidence thresholds.
-
-### Feature E: Fuel System Differential Pressure Audit
-* Enforces the critical 58 PSI boost-referenced rail pressure invariant:
-  $$P_{\text{differential}} = P_{\text{fuel}} - P_{\text{boost}} \approx 58.0 \pm 3.0\text{ PSI}$$
-* Identifies fuel pump capacity exhaustion, clogged fuel filters, and kinked reference lines before engine damage occurs.
-
-### Feature F: Single Standalone Executable (`Holley_EFI_Copilot.exe`)
-* Bundles Python runtime, FastAPI backend, Uvicorn server, Gemini SDK, and responsive web assets into a single portable `.exe` (~35 MB).
-* Zero dependencies, zero installation, and zero configuration on the tuning laptop.
+- **Native Console-Free Desktop App (`Holley_EFI_Copilot.exe`)**: `pywebview` Edge WebView2 window (`runw.exe`), clean server shutdown on close, Win32 native `.terx` file browser, clean-slate startup defaults.
+- **Startup Tune Picker Modal**: Auto-prompts on launch when no `.terx` is loaded, displays discovered Holley folders, search filter, CRC status, modified timestamps, `★ LAST USED` sorting, drag-and-drop, and startup toggle preference.
+- **Workspace 1 — `⚡ Live Dash`**: 4 presets (*Drag Strip*, *Street Cruiser*, *Dyno / Tuning*, *Sensor Health*) + *Custom* layout, 4 gauge styles, pre-pass checklist, and 29-bit sensor circuit fault decoding.
+- **Workspace 2 — `🎯 Tuning Studio`**:
+  - Gemini 4 (`gemini-4-hydrogen` / `neon` / `carbon` / `3.8-flash`) chat with XSS-safe Markdown formatting, auto-scroll, DPAPI-encrypted API key storage, and explicit offline-fallback badge.
+  - Terminator X V3 Rainbow 16×16 `Fuel VE` & `Spark & Knock` table views (`🌈 Value Map` / `🎯 Trim Map`), live cell tracer + 4-cell interpolation bracket, drag/`Shift+Click` multi-cell AI analysis, WOT pull telemetry chart, Bank 1/2 imbalance alerts, session autosave/restore, revision undo, and standalone HTML session report export.
+- **Workspace 3 — `🛠️ Startup Tune`**: 5 starter templates, full engine/drivetrain spec form, HP/IDC%/MAP preflight audit, 16×16 Base VE/Spark/Target AFR rainbow preview, cold-start/cranking/IAC & 4L60E/4L80E shift baselines, Terminator X V3 Wizard checklist, Studio loader, `.terx` VE+Spark patcher, Gemini review handoff, and printable HTML garage sheet.
+- **CAN Connection Manager & Auto-Handoff**: Header drawer to connect Holley 558-443 cable, launch Simulator Demo, or scan adapters; automatic WinUSB yield/reclaim around `Terminator X.exe`.
 
 ---
 
 ## 5. Non-Goals
 
-1. **Autonomous ECU Flashing:** The software will never write binary files or calibration tables directly over CAN to the ECU.
-2. **Proprietary Hardware Lock-In:** Operates with native Holley USB-to-CAN cables (558-443), standard USB-CAN dongles (PEAK, CANable), or purely from saved log files without any CAN hardware.
-3. **Gauge Cluster Duplication:** Does not attempt to replace primary in-dash physical or digital cluster displays; focused entirely on calibration intelligence and diagnostic decision-support.
+1. **Direct ECU Flashing Over CAN:** Calibrations are always transferred to the ECU via official Holley Terminator X software.
+2. **Hardcoded Single-Car Lock-In:** Ships generalized for all Holley Terminator X / X MAX vehicles via `config.yaml` (with `config.fairmont.example.yaml` as an optional worked example).

@@ -9,14 +9,15 @@ This field guide is designed for automotive tuners, calibrators, and dyno operat
 
 1. **Copy `Holley_EFI_Copilot.exe`** to your tuning laptop (desktop or any folder, or run directly from Google Drive / USB stick).
 2. **Double-click `Holley_EFI_Copilot.exe`**.
-   - No Python installation, virtual environments, or batch files required.
-   - The app automatically launches the local server, creates persistent diagnostic logs (`logs/holley_copilot.log`), and opens your default web browser to `http://localhost:8420`.
-   - Toggle between **`⚡ Live Dash`** (high-contrast digital instrumentation HUD) and **`🎯 Tuning Studio`** (dual-panel AI Calibration & 16×16 VE Optimizer) using the top header buttons.
-   - The **Zero-Touch Auto-Pilot File Watcher** immediately begins monitoring your default Holley datalog and tune folders.
-3. **Set your Google Gemini API Key** (optional, recommended for live AI commentary):
-   - Click the ⚙️ Settings gear in the header.
-   - Paste your Gemini API key (stored securely in browser local storage).
-   - *If no key is present, the app continues to operate seamlessly using its deterministic rule engine!*
+   - No Python installation, virtual environments, console windows, or batch files required.
+   - The app automatically launches the local server, creates persistent diagnostic logs (`logs/holley_copilot.log`), and opens the dedicated Terminator X-styled native desktop window (or your browser at `http://127.0.0.1:8420` with `--browser`).
+   - On startup, an **Open Terminator X Tune (`.terx`)** prompt lets you immediately pick the calibration you want to work on (from discovered Holley folders or via the native Windows file picker) — or jump straight into **🛠️ New Build? Startup Tune** for a fresh engine build.
+   - Switch between **`⚡ Live Dash`** (full-screen digital HUD), **`🎯 Tuning Studio`** (Gemini 4 AI + 16×16 Fuel VE & Spark/Knock Studio), and **`🛠️ Startup Tune`** (physics-based first-fire base tune generator) using the top navigation tabs.
+   - Click the **`🔌 CAN / Auto-Watch`** pill in the header anytime to connect your Holley cable, run the offline **Simulator Demo**, or inspect WinUSB lock status.
+3. **Set your Google Gemini 4 API Key** (optional, recommended for live AI commentary):
+   - Click **`🔑 Set AI Key`** in the top-right header.
+   - Paste your Gemini API key (encrypted server-side via Windows DPAPI — never stored in browser `localStorage`).
+   - *If no key is present, the app continues to operate 100% offline using its deterministic rule and startup physics engines!*
 
 ---
 
@@ -144,14 +145,11 @@ Whenever a file is saved or dragged into the window:
 2. **16×16 VE Table** calculates corrections, generates `COPY 16x16 VE TABLE (CTRL+V).txt` right next to the executable, and allows direct 1-click patching to `.terx` tune binaries with IEEE 802.3 CRC-32 checksum recalculation.
 3. **Gemini Copilot** produces an engineering explanation of boost ramp rate, fuel rail pressure vs boost 1:1 tracking, and transient lambda safety.
 
-### Two Dedicated Workspaces: `⚡ Live Dash` vs `🎯 Tuning Studio`
-Use the centered mode switcher at the top of the screen to switch views (persists across refreshes):
-- **`⚡ Live Dash`**: Uncluttered trackside instrumentation HUD with 4 quick presets:
-  - **Drag Strip**: High-contrast, large-format staging RPM, target boost vs manifold MAP, AFR vs target, and fuel rail delta.
-  - **Street Cruiser**: Coolant temp, oil pressure, battery voltage, MAT, and TPS.
-  - **Dyno / Tuning**: Cell tracking, AFR error %, fuel learn %, and knock retard.
-  - **Sensor Health**: Real-time circuit diagnostic badges (`⚠️ SHORT GND`, `⚠️ OPEN CKT`, `⚠️ OOR`) decoded straight from the 29-bit CAN stream.
-- **`🎯 Tuning Studio`**: The dual-panel AI Calibration Co-Driver and 16×16 Fuel VE Optimizer table.
+### Three Dedicated Workspaces: `⚡ Live Dash`, `🎯 Tuning Studio` & `🛠️ Startup Tune`
+Use the centered mode switcher at the top of the screen to switch views:
+- **`⚡ Live Dash`**: Uncluttered trackside instrumentation HUD with 4 quick presets (*Drag Strip*, *Street Cruiser*, *Dyno / Tuning*, *Sensor Health*) + saved *Custom* layout and real-time 29-bit circuit fault badges (`⚠️ SHORT GND`, `⚠️ OPEN CKT`, `⚠️ OOR`).
+- **`🎯 Tuning Studio`**: Dual-panel Gemini 4 AI Calibration Co-Driver (Markdown-formatted, auto-scrolling) and Terminator X V3 rainbow 16×16 **Fuel VE** / **Spark & Knock** table studio with live operating-cell tracing, drag/Shift-click multi-cell AI analysis, add-only boost safety extrapolation, and 1-click `.terx` / `Ctrl+V` / HTML report export.
+- **`🛠️ Startup Tune`**: Physics-based first-fire base calibration generator for brand-new builds. Enter engine, cam, boost, MAP sensor, fuel, injector, trigger, and transmission specs to run an instant **Peak IDC% & MAP headroom safety audit**, preview conservative safe-rich **16×16 Base VE**, **Base Spark**, and **Target AFR** tables, review cold-start/idle/4L60E/4L80E schedules and the Terminator X V3 Wizard checklist, then **Load Into Tuning Studio**, **Patch Into `.terx`**, **Copy (`Ctrl+V`)**, or download a printable HTML garage guide.
 
 ### Safety & Confidence Features
 
@@ -166,7 +164,7 @@ Use the centered mode switcher at the top of the screen to switch views (persist
 ## 6. Connection Diagnostics & Troubleshooting Matrix
 
 ### 🩺 1-Click Connection Diagnostics & Log Mirroring
-When connecting your laptop to the Fairmont in the paddock or garage, the app automatically logs connection events, WinUSB handle locks, and live CAN frame rates:
+When connecting your laptop to your vehicle in the paddock or garage, the app automatically logs connection events, WinUSB handle locks, and live CAN frame rates:
 1. **Local Persistent Log**: Saved to `logs/holley_copilot.log` (rotating 3 MB handler with 3 backups).
 2. **Automatic Google Drive Mirror**: If Google Drive is mounted on your laptop (`G:\My Drive\Holley\`), logs are mirrored to `G:\My Drive\Holley\logs\holley_copilot.log` in real time.
 3. **1-Click Diagnostic Copy**: Click the **`🩺`** button in the top right header at any time. It packages:
