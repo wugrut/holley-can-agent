@@ -540,11 +540,18 @@ export function VeOptimizerPanel({
                   const rainbowBg = useRainbow
                     ? terminatorXRainbowColor(normVal, tableView === "ve")
                     : undefined;
+                  const cellInlineStyle = isPrimary
+                    ? { backgroundColor: "#e11d2a", color: "#ffffff" }
+                    : isSelected
+                    ? { backgroundColor: "#111827", color: "#ffffff" }
+                    : rainbowBg
+                    ? { backgroundColor: rainbowBg, color: "#09090b" }
+                    : undefined;
                   return (
                     <td
                       key={`${cell.map_kpa}-${cell.rpm}`}
                       className={`${useRainbow ? "ve-cell ve-cell-terx" : sparkKnockCls}${liveCls}${selCls}`}
-                      style={rainbowBg ? { backgroundColor: rainbowBg } : undefined}
+                      style={cellInlineStyle}
                       onMouseDown={(e) => {
                         if (e.button !== 0) return;
                         if (e.shiftKey && selAnchor) {

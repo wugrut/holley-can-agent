@@ -37,7 +37,10 @@ def register(app: FastAPI, ctx) -> None:
         """Serve the main dashboard page."""
         index_path = ctx.static_dir / "index.html"
         if index_path.exists():
-            return HTMLResponse(content=index_path.read_text(encoding="utf-8"))
+            return HTMLResponse(
+                content=index_path.read_text(encoding="utf-8"),
+                headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+            )
         return HTMLResponse(
             content="<h1>Holley CAN Agent</h1><p>Dashboard not found. Check static/index.html.</p>"
         )
