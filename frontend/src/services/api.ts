@@ -2,6 +2,8 @@ import type {
   ChannelsCatalogResponse,
   CopilotAskResponse,
   CopilotStatusResponse,
+  HardwareAdaptersResponse,
+  HardwareStatusResponse,
   TerxDiscoverResponse,
   TuneRevision,
   VeMatrixPayload,
@@ -60,6 +62,27 @@ export const api = {
     return jsonFetch<{ status: string; log_path: string | null; text_report: string }>(
       "/api/hardware/diagnostics_log"
     );
+  },
+
+  getHardwareStatus(): Promise<HardwareStatusResponse> {
+    return jsonFetch("/api/hardware/status");
+  },
+
+  getHardwareAdapters(): Promise<HardwareAdaptersResponse> {
+    return jsonFetch("/api/hardware/adapters");
+  },
+
+  reconnectHardware(iface?: string, channel?: string) {
+    return jsonFetch<{
+      status: string;
+      message: string;
+      interface?: string;
+      channel?: string;
+    }>("/api/hardware/reconnect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ interface: iface, channel }),
+    });
   },
 
   getOptimizerMatrix(includeLearn = true, boostSafetyExtrapolate = false): Promise<VeMatrixPayload> {

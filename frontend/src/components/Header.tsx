@@ -1,5 +1,6 @@
 import { useState } from "react";
-import type { CopilotStatusResponse } from "../types/api";
+import { api } from "../services/api";
+import type { CopilotStatusResponse, HardwareAdapterInfo, HardwareStatusResponse } from "../types/api";
 
 interface HeaderProps {
   mode: "tuning" | "live-dash";
@@ -23,9 +24,48 @@ export function Header({
   onSaveApiKey,
 }: HeaderProps) {
   const [keyOpen, setKeyOpen] = useState(false);
+  const [hwOpen, setHwOpen] = useState(false);
+  const [hwStatus, setHwStatus] = useState<HardwareStatusResponse | null>(null);
+  const [hwAdapters, setHwAdapters] = useState<HardwareAdapterInfo[]>([]);
+  const [hwMsg, setHwMsg] = useState("");
+  const [hwBusy, setHwBusy] = useState(false);
+
   const [keyInput, setKeyInput] = useState("");
   const [keyMsg, setKeyMsg] = useState("");
   const [diagCopied, setDiagCopied] = useState(false);
+
+  const refreshHardware = async () => {
+    const [st, ad] = await Promise.all([
+      api.getHardwareStatus().catch(() => null),
+      api.getHardwareAdapters().catch(() => null),
+    ]);
+    if (st) setHwStatus(st);
+    if (ad) setHwAdapters(ad.adapters);
+  };
+
+  const toggleHardwareDrawer = async () => {
+    const next = !hwOpen;
+    setHwOpen(next);
+    if (next) {
+      setKeyOpen(false);
+      setHwMsg("");
+      await refreshHardware();
+    }
+  };
+
+  const handleReconnect = async (iface?: string, channel?: string) => {
+    setHwBusy(true);
+    setHwMsg("Connecting...");
+    try {
+      const res = await api.reconnectHardware(iface, channel);
+      setHwMsg(res.message || (res.status === "success" ? "Connected." : "Connection failed."));
+      await refreshHardware();
+    } catch (err) {
+      setHwMsg(String(err));
+    } finally {
+      setHwBusy(false);
+    }
+  };
 
   const handleSaveKey = async () => {
     const trimmed = keyInput.trim();
@@ -35,7 +75,11 @@ export function Header({
     }
     const ok = await onSaveApiKey(trimmed);
     setKeyInput("");
-    setKeyMsg(ok ? "Gemini API key saved securely on server (DPAPI)." : "Key saved, but Gemini client is offline.");
+    setKeyMsg(
+      ok
+        ? "Gemini API key saved securely on server (DPAPI)."
+        : "Key saved, but Gemini client is offline."
+    );
   };
 
   const handleCopyDiag = async () => {
@@ -69,7 +113,7 @@ export function Header({
               role="tab"
               aria-selected={mode === "live-dash"}
               onClick={() => onModeChange("live-dash")}
-              title="Full-screen live gauges, presets & circuit health"
+              title="Full-screen live gauges, pre-pass checklist & circuit health"
             >
               <span>⚡</span> <span>Live Dash</span>
             </button>
@@ -79,7 +123,7 @@ export function Header({
               role="tab"
               aria-selected={mode === "tuning"}
               onClick={() => onModeChange("tuning")}
-              title="AI Calibration Copilot & 16×16 VE Table Optimizer"
+              title="AI Calibration Copilot & 16×16 VE / Spark Table Studio"
             >
               <span>🎯</span> <span>Tuning Studio</span>
             </button>
@@ -87,20 +131,38 @@ export function Header({
         </div>
 
         <div className="header-right">
-          <div
-            className="status-pill watcher"
-            title="WebSocket & Auto-watch status for Documents\\Holley\\Data Logs"
+          <button
+            type="button"
+            className="status-pill watcher clickable-pill"
+            onClick={toggleHardwareDrawer}
+            title="Inspect USB-CAN status, switch to Simulator Demo, or reconnect Holley cable"
           >
             <span className={`status-dot ${wsConnected ? "green" : ""}`} />
-            <span>{wsConnected ? "Auto-Watch Active" : "Reconnecting..."}</span>
-          </div>
-          <div
-            className={`status-pill ${geminiActive ? "online" : "offline"}`}
-            title="Gemini AI Status"
+            <span>{wsConnected ? "🔌 CAN / Auto-Watch" : "Reconnecting..."}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`status-pill clickable-pill ${geminiActive ? "online" : "offline"}`}
+            onClick={() => {
+              setKeyOpen((v) => !v);
+              setHwOpen(false);
+            }}
+            title="Configure Gemini 4 API Key"
           >
             <span className={`status-dot ${geminiActive ? "green" : ""}`} />
-            <span>{geminiActive ? `AI: ${copilotStatus?.model || "Gemini"}` : "OFFLINE EXPERT"}</span>
-          </div>
+            <span>{geminiActive ? `AI: ${copilotStatus?.model || "Gemini 4"}` : "🔑 Set AI Key"}</span>
+          </button>
+
+          <button
+            type="button"
+            className="header-btn secondary-btn compact-header-btn"
+            onClick={handleCopyDiag}
+            title="Copy USB-CAN Connection & Diagnostic Log to Clipboard"
+          >
+            <span>{diagCopied ? "✅ Copied" : "🩺 Log"}</span>
+          </button>
+
           <button
             type="button"
             className="header-btn icon-btn"
@@ -109,33 +171,92 @@ export function Header({
           >
             <span>{audioMuted ? "🔇" : "🔊"}</span>
           </button>
-          <button
-            type="button"
-            className="header-btn icon-btn"
-            onClick={handleCopyDiag}
-            title="Copy USB-CAN Connection & Diagnostic Log to Clipboard"
-          >
-            <span>{diagCopied ? "✅" : "🩺"}</span>
-          </button>
-          <button
-            type="button"
-            className="header-btn icon-btn"
-            onClick={() => setKeyOpen((v) => !v)}
-            title="Configure Gemini API Key"
-          >
-            <span>🔑</span>
-          </button>
         </div>
       </header>
+
+      {hwOpen && (
+        <div className="key-panel">
+          <div className="key-panel-inner hw-drawer-inner">
+            <div className="key-panel-info">
+              <strong>🔌 CAN Hardware &amp; Connection Manager</strong>
+              <p>
+                Active:{" "}
+                <code>
+                  {hwStatus ? `${hwStatus.interface}:${hwStatus.channel}` : "Loading..."}
+                </code>{" "}
+                • Streaming:{" "}
+                <strong>{hwStatus?.is_running ? "YES (Live CAN)" : "Standby / Auto-Watch"}</strong>
+                {hwStatus?.winusb_lock?.locked && (
+                  <span style={{ color: "#f59e0b" }}>
+                    {" "}
+                    • Terminator X.exe holds WinUSB cable (watching Data Logs folder)
+                  </span>
+                )}
+              </p>
+            </div>
+            <div className="key-panel-form" style={{ flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="header-btn cta-btn"
+                disabled={hwBusy}
+                onClick={() => handleReconnect("holley", "HOLLEY_USBCAN_0")}
+              >
+                🔌 Connect Holley Cable
+              </button>
+              <button
+                type="button"
+                className="header-btn secondary-btn"
+                disabled={hwBusy}
+                onClick={() => handleReconnect("simulator", "multi_cycle")}
+              >
+                🧪 Start Simulator Demo
+              </button>
+              <button
+                type="button"
+                className="header-btn secondary-btn"
+                disabled={hwBusy}
+                onClick={refreshHardware}
+              >
+                🔄 Scan Adapters
+              </button>
+              <button
+                type="button"
+                className="header-btn secondary-btn"
+                onClick={() => setHwOpen(false)}
+              >
+                Close
+              </button>
+            </div>
+            {hwAdapters.length > 0 && (
+              <div className="hw-adapters-row">
+                {hwAdapters.map((ad, idx) => (
+                  <button
+                    key={`${ad.adapter_type}_${idx}`}
+                    type="button"
+                    className="hw-adapter-chip"
+                    disabled={hwBusy}
+                    onClick={() => handleReconnect(ad.adapter_type, ad.channel)}
+                    title={ad.description || ad.name}
+                  >
+                    {ad.recommended ? "⭐ " : ""}
+                    {ad.name} ({ad.adapter_type})
+                  </button>
+                ))}
+              </div>
+            )}
+            {hwMsg && <div className="key-save-status">{hwMsg}</div>}
+          </div>
+        </div>
+      )}
 
       {keyOpen && (
         <div className="key-panel">
           <div className="key-panel-inner">
             <div className="key-panel-info">
-              <strong>Google Gemini API Key</strong>
+              <strong>Google Gemini 4 API Key</strong>
               <p>
                 Encrypted server-side with Windows DPAPI (never stored in browser localStorage).
-                Enables multi-turn reasoning and agentic tool calling with Gemini 4.
+                Enables multi-turn reasoning and grounded tool calling with Gemini 4.
               </p>
             </div>
             <div className="key-panel-form">

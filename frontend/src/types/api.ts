@@ -51,6 +51,37 @@ export interface CopilotAskResponse {
   fallback_reason?: string | null;
 }
 
+export interface HardwareAdapterInfo {
+  adapter_type: string;
+  name: string;
+  channel?: string;
+  available?: boolean;
+  recommended?: boolean;
+  description?: string;
+}
+
+export interface HardwareStatusResponse {
+  interface: string;
+  channel: string;
+  bitrate: number;
+  is_running: boolean;
+  ecu_serial: number | null;
+  winusb_lock: {
+    locked: boolean;
+    processes: unknown[];
+    hint?: string;
+  };
+  stats: Record<string, unknown>;
+}
+
+export interface HardwareAdaptersResponse {
+  current_interface: string;
+  current_channel: string;
+  bitrate: number;
+  is_running: boolean;
+  adapters: HardwareAdapterInfo[];
+}
+
 export interface LiveAlert {
   id: string;
   alert_type: string;

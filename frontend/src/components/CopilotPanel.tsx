@@ -1,5 +1,6 @@
-import { useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import type { ChatMessage } from "../types/api";
+import { MarkdownBody } from "./MarkdownBody";
 
 interface CopilotPanelProps {
   messages: ChatMessage[];
@@ -13,12 +14,12 @@ interface CopilotPanelProps {
 }
 
 const QUICK_PROMPTS = [
-  { icon: "⛽", label: "Fuel Pressure Tracking", query: "Audit my fuel pressure: is rail differential tracking 1:1 with manifold pressure?" },
-  { icon: "📈", label: "WOT Pull & AFR Safety", query: "Analyze my last WOT datalog pull and check AFR safety margin" },
-  { icon: "🎯", label: "16×16 VE Trim Map", query: "Generate a 16x16 VE table correction with learn trims folded in" },
-  { icon: "🔍", label: "Idle Stability & IAC", query: "Audit idle stability, IAC position, and vacuum/fueling consistency" },
-  { icon: "🏎️", label: "Launch / 2-Step Staging", query: "Check launch / transbrake staging RPM, timing retard, and boost stability" },
-  { icon: "⚙️", label: "Drivetrain & Converter Slip", query: "Audit transmission shifts and torque converter slip under WOT load" },
+  { icon: "⛽", label: "Fuel Pressure", query: "Audit my fuel pressure: is rail differential tracking 1:1 with manifold pressure?" },
+  { icon: "📈", label: "WOT & AFR Safety", query: "Analyze my last WOT datalog pull and check AFR safety margin" },
+  { icon: "🎯", label: "16×16 VE Trims", query: "Generate a 16x16 VE table correction with learn trims folded in" },
+  { icon: "🔍", label: "Idle & IAC", query: "Audit idle stability, IAC position, and vacuum/fueling consistency" },
+  { icon: "🏎️", label: "Launch / 2-Step", query: "Check launch / transbrake staging RPM, timing retard, and boost stability" },
+  { icon: "⚙️", label: "Converter Slip", query: "Audit transmission shifts and torque converter slip under WOT load" },
 ];
 
 export function CopilotPanel({
@@ -34,6 +35,11 @@ export function CopilotPanel({
   const [input, setInput] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const feedEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    feedEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages.length, asking]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -55,16 +61,16 @@ export function CopilotPanel({
       <div className="panel-header">
         <div className="panel-title-group">
           <span className="panel-icon">🤖</span>
-          <h2>AI CALIBRATION COPILOT</h2>
+          <h2>AI COPILOT</h2>
         </div>
         <div className="panel-controls">
           <button
             type="button"
             className="header-btn secondary-btn"
             onClick={() => fileInputRef.current?.click()}
-            title="Upload a .dl or .dlz datalog from disk"
+            title="Upload a .dl, .dlz, or .csv datalog from disk"
           >
-            <span>📂</span> <span>Load Datalog</span>
+            <span>📂</span> <span>Load Log</span>
           </button>
           <input
             ref={fileInputRef}
@@ -81,22 +87,21 @@ export function CopilotPanel({
             className="header-btn secondary-btn"
             value={model}
             onChange={(e) => onModelChange(e.target.value)}
-            title="Gemini model (Hydrogen = fast agentic default, Neon = deep diagnostics, Carbon = max reasoning, 3.8 Flash = ultra-fast)"
+            title="Select Gemini model (Hydrogen = fast default, Neon = deep diagnostics, Carbon = max reasoning, 3.8 Flash = ultra-fast)"
           >
-            <option value="gemini-4-hydrogen">4 Hydrogen (Default)</option>
-            <option value="gemini-4-neon">4 Neon (Deep)</option>
-            <option value="gemini-4-carbon">4 Carbon (Max)</option>
-            <option value="gemini-3.8-flash">3.8 Flash (Fast)</option>
+            <option value="gemini-4-hydrogen">4 Hydrogen</option>
+            <option value="gemini-4-neon">4 Neon</option>
+            <option value="gemini-4-carbon">4 Carbon</option>
+            <option value="gemini-3.8-flash">3.8 Flash</option>
           </select>
           <button
             type="button"
-            className="header-btn secondary-btn"
+            className="header-btn icon-btn"
             onClick={onClearChat}
             title="Clear conversation memory"
           >
-            <span>🧹</span> <span>Clear Chat</span>
+            <span>🧹</span>
           </button>
-          <span className="badge">{model}</span>
         </div>
       </div>
 
@@ -113,14 +118,14 @@ export function CopilotPanel({
         <div className="dropzone-content">
           <span className="drop-icon">📥</span>
           <div className="drop-info">
-            <strong>{activeLogName || "Drop .dl or .dlz Datalog Here"}</strong>
-            <span>or auto-ingest will pull from Documents\Holley\Data Logs</span>
+            <strong>{activeLogName || "Drop .dl / .dlz Datalog Here (or Click to Browse)"}</strong>
+            <span>Auto-Watch monitors Documents\Holley\Data Logs whenever you stop a log</span>
           </div>
         </div>
       </div>
 
       <div className="prompt-chips-wrapper">
-        <div className="chips-label">QUICK TUNER PROMPTS</div>
+        <div className="chips-label">QUICK AUDITS</div>
         <div className="prompt-chips">
           {QUICK_PROMPTS.map((chip) => (
             <button
@@ -144,9 +149,7 @@ export function CopilotPanel({
               <strong className="msg-author">{msg.author}</strong>
               <span className="msg-time">{msg.time}</span>
             </div>
-            <div className="msg-body" style={{ whiteSpace: "pre-wrap" }}>
-              {msg.content}
-            </div>
+            <MarkdownBody content={msg.content} />
           </div>
         ))}
         {asking && (
@@ -157,6 +160,7 @@ export function CopilotPanel({
             </div>
           </div>
         )}
+        <div ref={feedEndRef} />
       </div>
 
       <form className="chat-form" onSubmit={handleSubmit}>
@@ -165,7 +169,7 @@ export function CopilotPanel({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask Gemini about your tune, datalog, or engine behavior..."
+            placeholder="Ask about your tune, WOT pull, or drag-select cells on the right..."
             autoComplete="off"
           />
           <button type="submit" className="send-btn" disabled={asking}>
@@ -174,8 +178,8 @@ export function CopilotPanel({
           </button>
         </div>
         <div className="chat-form-footer">
-          <span className="footer-safety">🛡️ Passive Calibration Decision-Support</span>
-          <span>Grounded in Active Vehicle Profile (config.yaml)</span>
+          <span className="footer-safety">🛡️ Read-Only Advisory (Never Flashes ECU)</span>
+          <span>Profile: config.yaml</span>
         </div>
       </form>
     </section>

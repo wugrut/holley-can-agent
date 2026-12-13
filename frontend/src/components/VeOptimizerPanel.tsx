@@ -236,15 +236,13 @@ export function VeOptimizerPanel({
     <section className="panel optimizer-panel">
       <div className="panel-header">
         <div className="panel-title-group">
-          <span className="panel-icon">{tableView === "ve" ? "🎯" : "⚡"}</span>
-          <h2>{tableView === "ve" ? "16×16 FUEL VE OPTIMIZER" : "16×16 BASE SPARK & KNOCK"}</h2>
           <div className="table-mode-pills">
             <button
               type="button"
               className={`header-btn secondary-btn ${tableView === "ve" ? "active-pill" : ""}`}
               onClick={() => setTableView("ve")}
             >
-              ⛽ Fuel VE
+              ⛽ 16×16 Fuel VE
             </button>
             <button
               type="button"
@@ -254,14 +252,6 @@ export function VeOptimizerPanel({
             >
               ⚡ Spark &amp; Knock
             </button>
-            <button
-              type="button"
-              className="header-btn secondary-btn"
-              onClick={() => setColorMode((m) => (m === "terminator" ? "trim" : "terminator"))}
-              title="Toggle between Terminator X V3 Value Heatmap and Trim Error Heatmap"
-            >
-              {colorMode === "terminator" ? "🌈 Value" : "🎯 Trim"}
-            </button>
           </div>
         </div>
         <div className="panel-controls">
@@ -270,8 +260,9 @@ export function VeOptimizerPanel({
               type="button"
               className="header-btn secondary-btn"
               onClick={() => setTerxOpen((v) => !v)}
+              title="Load or upload a Holley .terx calibration file"
             >
-              <span>📁</span> <span>Tune: {activeTuneName}</span>
+              <span>📁</span> <span>{activeTuneName}</span>
             </button>
             {terxOpen && (
               <div className="history-dropdown">
@@ -332,8 +323,9 @@ export function VeOptimizerPanel({
               type="button"
               className="header-btn secondary-btn"
               onClick={() => setHistoryOpen((v) => !v)}
+              title="Restore an earlier tuning snapshot from this session"
             >
-              <span>⏱️</span> <span>Revisions ({revisions.length})</span>
+              <span>⏱️</span> <span>History ({revisions.length})</span>
             </button>
             {historyOpen && (
               <div className="history-dropdown">
@@ -365,25 +357,6 @@ export function VeOptimizerPanel({
             )}
           </div>
 
-          <label className="toggle-control">
-            <input
-              type="checkbox"
-              checked={includeLearn}
-              onChange={(e) => onToggleIncludeLearn(e.target.checked)}
-            />
-            <span>Fold Fuel Learn %</span>
-          </label>
-          <label
-            className="toggle-control"
-            title="Carry positive (add-fuel) trims upward into unvisited boost rows (>105 kPa) so boost spikes land rich instead of lean. Never pulls fuel."
-          >
-            <input
-              type="checkbox"
-              checked={boostExtrapolate}
-              onChange={(e) => onToggleBoostExtrapolate(e.target.checked)}
-            />
-            <span>🛡️ Boost Safety (+Fuel Only)</span>
-          </label>
           <button
             type="button"
             className="header-btn icon-btn"
@@ -393,6 +366,40 @@ export function VeOptimizerPanel({
             <span>🗑️</span>
           </button>
         </div>
+      </div>
+
+      {/* Slim Dedicated Table Options Toolbar */}
+      <div className="table-toolbar">
+        <div className="table-toolbar-left">
+          <button
+            type="button"
+            className="header-btn secondary-btn compact-pill-btn"
+            onClick={() => setColorMode((m) => (m === "terminator" ? "trim" : "terminator"))}
+            title="Toggle between Terminator X V3 Rainbow Value Heatmap and Lean/Rich Trim Heatmap"
+          >
+            {colorMode === "terminator" ? "🌈 Value Map" : "🎯 Trim Map"}
+          </button>
+          <label className="toggle-control compact-toggle" title="Fold ECU Fuel Learn % and Closed Loop % into Base VE recommendations">
+            <input
+              type="checkbox"
+              checked={includeLearn}
+              onChange={(e) => onToggleIncludeLearn(e.target.checked)}
+            />
+            <span>Fold Fuel Learn %</span>
+          </label>
+          <label
+            className="toggle-control compact-toggle"
+            title="Carry positive (add-fuel) trims upward into unvisited boost rows (>105 kPa) so boost spikes land rich instead of lean. Never pulls fuel."
+          >
+            <input
+              type="checkbox"
+              checked={boostExtrapolate}
+              onChange={(e) => onToggleBoostExtrapolate(e.target.checked)}
+            />
+            <span>🛡️ Boost Safety (+Fuel)</span>
+          </label>
+        </div>
+        <span className="table-hint">Click cell to inspect • Drag or Shift+Click to ask AI about a zone</span>
       </div>
 
       <div className="scorecard-box">
@@ -417,7 +424,11 @@ export function VeOptimizerPanel({
               <strong>{(latest.max_injector_duty_pct ?? 0).toFixed(1)}%</strong>
             </>
           ) : (
-            "Ready to analyze next WOT pull or loaded Holley .dl datalog..."
+            <span className="onboarding-steps">
+              <strong>1.</strong> Connect Holley cable (click 🔌 CAN above) or drop a <code>.dl/.dlz</code> log
+              &nbsp;→&nbsp; <strong>2.</strong> Review highlighted trims or drag-select cells for AI
+              &nbsp;→&nbsp; <strong>3.</strong> Save <code>.terx</code> or Copy (<code>Ctrl+V</code>) into Terminator X.
+            </span>
           )}
         </div>
         <WotPullChart scorecard={latest} comparison={matrix?.pull_comparison} />
@@ -620,18 +631,17 @@ export function VeOptimizerPanel({
         {toast && <span style={{ marginLeft: "auto", color: "#00e676" }}>{toast}</span>}
       </div>
 
-      <div className="ve-action-bar">
-        <div className="action-buttons">
+      <div className="ve-action-bar clean-action-bar">
+        <div className="action-buttons single-row-actions">
           <button
             type="button"
             className="header-btn cta-btn"
-            style={{ background: "#e11d2a", color: "#ffffff", fontWeight: 700 }}
             onClick={async () => {
               await onExportTerx();
               showToast("Exported new versioned .terx tune");
             }}
           >
-            💾 Save Directly to .terx Tune
+            💾 Save .terx Tune
           </button>
           <button
             type="button"
@@ -639,7 +649,7 @@ export function VeOptimizerPanel({
             disabled={!matrix?.holley_tsv_ve}
             onClick={() => matrix && copyText(matrix.holley_tsv_ve, "16×16 Base VE (Ctrl+V)")}
           >
-            📋 Copy 16×16 Base VE (Ctrl+V)
+            📋 Copy VE (Ctrl+V)
           </button>
           <button
             type="button"
@@ -659,10 +669,9 @@ export function VeOptimizerPanel({
             📄 Export Report
           </a>
         </div>
-        <div className="ve-safety-notice">
-          <span className="shield">🛡️</span>
+        <div className="ve-safety-notice compact-safety-note">
           <span>
-            Transients (|dTPS/dt| &gt; 25%/s), cold ECT, and high-IAT heat soak filtered out. Boost-referenced rail delta protected.
+            🛡️ Transients (|dTPS/dt| &gt; 25%/s), cold ECT, and high-IAT (&gt;165°F) filtered out • -3 PSI rail-delta interlock active
           </span>
         </div>
       </div>
