@@ -13,7 +13,9 @@ interface VeOptimizerPanelProps {
   onToggleBoostExtrapolate: (checked: boolean) => void;
   onResetOptimizer: () => void;
   onOpenTunePicker: () => void;
-  onExportTerx: () => Promise<void>;
+  onSmoothCells: (cells: Array<[number, number]>) => Promise<void>;
+  onNudgeCells: (cells: Array<[number, number]>, pctDelta: number) => Promise<void>;
+  onExportTerx: (applyKnockSparkPull: boolean) => Promise<void>;
   onRevertRevision: (id: string) => void;
   onAskGemini: (prompt: string) => void;
 }
@@ -71,6 +73,8 @@ export function VeOptimizerPanel({
   onToggleBoostExtrapolate,
   onResetOptimizer,
   onOpenTunePicker,
+  onSmoothCells,
+  onNudgeCells,
   onExportTerx,
   onRevertRevision,
   onAskGemini,
@@ -78,6 +82,8 @@ export function VeOptimizerPanel({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [tableView, setTableView] = useState<"ve" | "spark">("ve");
   const [colorMode, setColorMode] = useState<"terminator" | "trim">("terminator");
+  const [applyKnockSpark, setApplyKnockSpark] = useState(false);
+  const [editBusy, setEditBusy] = useState(false);
   const [selectedCell, setSelectedCell] = useState<VeCell | null>(null);
   const [selAnchor, setSelAnchor] = useState<{ m: number; r: number } | null>(null);
   const [selEnd, setSelEnd] = useState<{ m: number; r: number } | null>(null);
@@ -124,6 +130,38 @@ export function VeOptimizerPanel({
     }
     return list;
   }, [selBounds, matrix]);
+
+  const selectedCoords = useMemo(() => {
+    if (!selBounds) return [] as Array<[number, number]>;
+    const coords: Array<[number, number]> = [];
+    for (let m = selBounds.mMin; m <= selBounds.mMax; m++) {
+      for (let r = selBounds.rMin; r <= selBounds.rMax; r++) {
+        coords.push([m, r]);
+      }
+    }
+    return coords;
+  }, [selBounds]);
+
+  const handleSmooth = async (coords: Array<[number, number]>) => {
+    setEditBusy(true);
+    try {
+      await onSmoothCells(coords);
+      showToast(coords.length ? `Smoothed ${coords.length} selected VE cells` : "Smoothed full 16×16 VE table");
+    } finally {
+      setEditBusy(false);
+    }
+  };
+
+  const handleNudge = async (pct: number) => {
+    if (!selectedCoords.length) return;
+    setEditBusy(true);
+    try {
+      await onNudgeCells(selectedCoords, pct);
+      showToast(`Nudged ${selectedCoords.length} cells by ${pct > 0 ? "+" : ""}${pct}%`);
+    } finally {
+      setEditBusy(false);
+    }
+  };
 
   const askGeminiAboutSelection = () => {
     if (selectedCells.length === 0) return;
@@ -346,8 +384,17 @@ export function VeOptimizerPanel({
             />
             <span>🛡️ Boost Safety (+Fuel)</span>
           </label>
+          <button
+            type="button"
+            className="header-btn secondary-btn compact-pill-btn"
+            disabled={editBusy || !matrix}
+            onClick={() => handleSmooth(selectedCoords)}
+            title="Apply Terminator X-style 2D neighbor smoothing to selected cells (or full 16×16 table if none selected)"
+          >
+            🌊 {selectedCoords.length >= 2 ? `Smooth (${selectedCoords.length})` : "Smooth Table"}
+          </button>
         </div>
-        <span className="table-hint">Click cell to inspect • Drag or Shift+Click to ask AI about a zone</span>
+        <span className="table-hint">Click cell to inspect • Drag or Shift+Click to smooth, nudge, or ask AI</span>
       </div>
 
       <div className="scorecard-box">
@@ -425,9 +472,54 @@ export function VeOptimizerPanel({
             {Math.max(...selectedCells.map((c) => c.rpm))} RPM •{" "}
             {selectedCells.reduce((s, c) => s + c.hits, 0)} hits)
           </span>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <button
+              type="button"
+              className="header-btn secondary-btn compact-pill-btn"
+              disabled={editBusy}
+              onClick={() => handleSmooth(selectedCoords)}
+              title="Smooth this selected region using 2D neighbor blending"
+            >
+              🌊 Smooth
+            </button>
+            <button
+              type="button"
+              className="header-btn secondary-btn compact-pill-btn"
+              disabled={editBusy}
+              onClick={() => handleNudge(-2)}
+              title="Trim selected VE cells by -2%"
+            >
+              -2%
+            </button>
+            <button
+              type="button"
+              className="header-btn secondary-btn compact-pill-btn"
+              disabled={editBusy}
+              onClick={() => handleNudge(-1)}
+              title="Trim selected VE cells by -1%"
+            >
+              -1%
+            </button>
+            <button
+              type="button"
+              className="header-btn secondary-btn compact-pill-btn"
+              disabled={editBusy}
+              onClick={() => handleNudge(1)}
+              title="Add +1% fuel to selected VE cells"
+            >
+              +1%
+            </button>
+            <button
+              type="button"
+              className="header-btn secondary-btn compact-pill-btn"
+              disabled={editBusy}
+              onClick={() => handleNudge(2)}
+              title="Add +2% fuel to selected VE cells"
+            >
+              +2%
+            </button>
             <button type="button" className="header-btn cta-btn" onClick={askGeminiAboutSelection}>
-              ✨ Ask Gemini About {selectedCells.length} Cells
+              ✨ Ask Gemini ({selectedCells.length})
             </button>
             <button
               type="button"
@@ -591,12 +683,27 @@ export function VeOptimizerPanel({
             type="button"
             className="header-btn cta-btn"
             onClick={async () => {
-              await onExportTerx();
-              showToast("Exported new versioned .terx tune");
+              await onExportTerx(applyKnockSpark);
+              showToast(
+                applyKnockSpark
+                  ? "Exported .terx tune (+ knock timing pulls)"
+                  : "Exported new versioned .terx tune"
+              );
             }}
           >
             💾 Save .terx Tune
           </button>
+          <label
+            className="toggle-control compact-toggle"
+            title="Also apply knock-suggested timing pulls into the Base Spark table (Chunk 0x00A1) when saving .terx"
+          >
+            <input
+              type="checkbox"
+              checked={applyKnockSpark}
+              onChange={(e) => setApplyKnockSpark(e.target.checked)}
+            />
+            <span>⚡ Pull Knock Timing{(matrix?.knock_cells ?? 0) > 0 ? ` (${matrix?.knock_cells})` : ""}</span>
+          </label>
           {tableView === "spark" && matrix?.holley_tsv_spark ? (
             <button
               type="button"

@@ -18,6 +18,112 @@ from .vehicle_physics import (
 _ALERT_RANK = {"info": 0, "warning": 1, "critical": 2}
 
 
+def compute_virtual_dyno_curve(
+    samples: List[Dict[str, Any]],
+    curb_weight_lbs: float = 3300.0,
+    final_drive_ratio: float = 3.73,
+    tire_diameter_in: float = 26.0,
+) -> Optional[Dict[str, Any]]:
+    """
+    Estimate wheel horsepower (WHP) and wheel torque (WTQ) vs. RPM from WOT acceleration data.
+    Uses vehicle_speed (MPH) when available, otherwise derives road speed from RPM, gear,
+    final drive ratio, and tire diameter.
+    """
+    if len(samples) < 6:
+        return None
+
+    gear_ratios = {1: 2.48, 2: 1.48, 3: 1.00, 4: 0.75}
+    raw_pts: List[tuple[float, float, float]] = []
+    t0 = float(samples[0].get("timestamp_s") or samples[0].get("timestamp") or 0.0)
+
+    for idx, s in enumerate(samples):
+        rpm = float(s.get("rpm") or 0.0)
+        if rpm < 1800.0:
+            continue
+        t_val = float(s.get("timestamp_s") or s.get("timestamp") or (t0 + idx * 0.05))
+        mph = float(s.get("vehicle_speed") or 0.0)
+        if mph < 5.0:
+            gear_num = int(round(float(s.get("trans_gear") or 3)))
+            g_ratio = gear_ratios.get(gear_num, 1.00)
+            mph = (rpm * tire_diameter_in) / max(1.0, g_ratio * final_drive_ratio * 336.0)
+        raw_pts.append((t_val, rpm, mph))
+
+    if len(raw_pts) < 6:
+        return None
+
+    # Find longest monotonically rising RPM segment (avoids gear-shift spikes)
+    best_seg: List[tuple[float, float, float]] = []
+    cur_seg: List[tuple[float, float, float]] = [raw_pts[0]]
+    for pt in raw_pts[1:]:
+        if pt[0] > cur_seg[-1][0] and pt[1] >= cur_seg[-1][1] - 40.0:
+            cur_seg.append(pt)
+        else:
+            if len(cur_seg) > len(best_seg):
+                best_seg = cur_seg
+            cur_seg = [pt]
+    if len(cur_seg) > len(best_seg):
+        best_seg = cur_seg
+
+    if len(best_seg) < 5 or (best_seg[-1][1] - best_seg[0][1]) < 600.0:
+        return None
+
+    # 3-point velocity smoothing (ft/s)
+    vels_fps = [p[2] * 1.46667 for p in best_seg]
+    smooth_v = [
+        sum(vels_fps[max(0, i - 1) : min(len(vels_fps), i + 2)])
+        / (min(len(vels_fps), i + 2) - max(0, i - 1))
+        for i in range(len(vels_fps))
+    ]
+
+    mass_slugs = max(1500.0, float(curb_weight_lbs)) / 32.174
+    rolling_force_lbf = 0.015 * max(1500.0, float(curb_weight_lbs))
+    # Aero drag: 0.5 * rho_air (0.002377 slug/ft^3) * CdA (~8.0 ft^2) * v^2
+    aero_k = 0.5 * 0.002377 * 8.0
+
+    dyno_pts: List[Dict[str, float]] = []
+    for i in range(1, len(best_seg) - 1):
+        dt = best_seg[i + 1][0] - best_seg[i - 1][0]
+        if dt <= 0.02:
+            continue
+        dv = smooth_v[i + 1] - smooth_v[i - 1]
+        accel_fps2 = dv / dt
+        if accel_fps2 <= 0.1:
+            continue
+        v_fps = smooth_v[i]
+        rpm = best_seg[i][1]
+        f_total = (mass_slugs * accel_fps2) + rolling_force_lbf + (aero_k * v_fps * v_fps)
+        whp = (f_total * v_fps) / 550.0
+        if not (30.0 <= whp <= 2500.0):
+            continue
+        wtq = (whp * 5252.0) / max(rpm, 500.0)
+        dyno_pts.append({
+            "rpm": round(rpm),
+            "whp": round(whp, 1),
+            "wtq": round(wtq, 1),
+        })
+
+    if len(dyno_pts) < 3:
+        return None
+
+    # Downsample to <= 40 clean curve points
+    step = max(1, len(dyno_pts) // 40)
+    sampled = dyno_pts[::step]
+    if sampled[-1] != dyno_pts[-1]:
+        sampled.append(dyno_pts[-1])
+
+    peak_hp_pt = max(sampled, key=lambda p: p["whp"])
+    peak_tq_pt = max(sampled, key=lambda p: p["wtq"])
+    return {
+        "available": True,
+        "weight_lbs": round(float(curb_weight_lbs)),
+        "peak_whp": peak_hp_pt["whp"],
+        "peak_whp_rpm": peak_hp_pt["rpm"],
+        "peak_wtq": peak_tq_pt["wtq"],
+        "peak_wtq_rpm": peak_tq_pt["rpm"],
+        "points": sampled,
+    }
+
+
 def build_safety_alerts(card: Dict[str, Any]) -> List[Dict[str, str]]:
     """
     Derives explicit, worst-first safety alerts from a pull scorecard.
@@ -312,10 +418,18 @@ class PostPullDetector:
                 "knock": round(s_row.get("knock_retard", 0.0), 1),
             })
 
+        virtual_dyno = compute_virtual_dyno_curve(
+            samples,
+            curb_weight_lbs=float(self.vehicle_spec.get("curb_weight_lbs", 3300.0) or 3300.0),
+            final_drive_ratio=float(self.vehicle_spec.get("final_drive_ratio", 3.73) or 3.73),
+            tire_diameter_in=float(self.vehicle_spec.get("tire_diameter_in", 26.0) or 26.0),
+        )
+
         card = {
             "timestamp": time.time(),
             "duration_s": round(duration_s, 1),
             "trace": trace,
+            "virtual_dyno": virtual_dyno,
             "base_fuel_psi": self.base_fuel_psi,
             "max_rpm_limit": max_rpm_limit,
             "peak_rpm": round(peak_rpm, 0),

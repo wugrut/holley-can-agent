@@ -12,6 +12,7 @@ interface CopilotPanelProps {
   onClearChat: () => void;
   onAsk: (question: string) => void;
   onUploadDatalog: (file: File) => void;
+  onOpenDatalogBrowser: () => void;
 }
 
 const QUICK_PROMPTS = [
@@ -33,6 +34,7 @@ export function CopilotPanel({
   onClearChat,
   onAsk,
   onUploadDatalog,
+  onOpenDatalogBrowser,
 }: CopilotPanelProps) {
   const [input, setInput] = useState("");
   const [dragOver, setDragOver] = useState(false);
@@ -69,10 +71,18 @@ export function CopilotPanel({
           <button
             type="button"
             className="header-btn secondary-btn"
+            onClick={onOpenDatalogBrowser}
+            title="Browse discovered .dl / .dlz datalogs to load or launch Timeline Replay"
+          >
+            <span>📊</span> <span>Logs / Replay</span>
+          </button>
+          <button
+            type="button"
+            className="header-btn secondary-btn"
             onClick={() => fileInputRef.current?.click()}
             title="Upload a .dl, .dlz, or .csv datalog from disk"
           >
-            <span>📂</span> <span>Load Log</span>
+            <span>📂</span> <span>Upload</span>
           </button>
           <input
             ref={fileInputRef}

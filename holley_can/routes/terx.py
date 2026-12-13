@@ -118,6 +118,7 @@ def register(app: FastAPI, ctx) -> None:
         source_path = (payload or {}).get("source_path") or getattr(ve_optimizer, "loaded_terx_path", None)
         include_learn = (payload or {}).get("include_learn", True)
         boost_safety_extrapolate = bool((payload or {}).get("boost_safety_extrapolate", False))
+        apply_knock_spark_pull = bool((payload or {}).get("apply_knock_spark_pull", False))
 
         if not source_path:
             # Fallback to discovering the latest calibration file
@@ -146,14 +147,22 @@ def register(app: FastAPI, ctx) -> None:
                 source_path=src_p,
                 include_learn=include_learn,
                 boost_safety_extrapolate=boost_safety_extrapolate,
+                apply_knock_spark_pull=apply_knock_spark_pull,
             )
+            spark_patched = bool(getattr(ve_optimizer, "last_export_spark_patched", False))
+            knock_pulled = int(getattr(ve_optimizer, "last_export_knock_pulled", 0))
             return {
                 "status": "success",
-                "message": f"Exported verified calibration to {out_name}",
+                "message": (
+                    f"Exported verified calibration to {out_name}"
+                    + (f" (+ {knock_pulled} knock spark pulls applied)" if spark_patched else "")
+                ),
                 "output_filename": out_name,
                 "output_path": str(out_p),
                 "crc": f"0x{cal.stored_crc:08X}",
                 "checksum_verified": cal.checksum_verified,
+                "spark_patched": spark_patched,
+                "knock_cells_pulled": knock_pulled,
                 "download_url": f"/api/terx/download?path={out_p.as_posix()}",
             }
         except Exception as e:

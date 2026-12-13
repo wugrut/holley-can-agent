@@ -6,7 +6,7 @@
 [![Frontend: React + TypeScript](https://img.shields.io/badge/UI-React_%2B_TypeScript-61DAFB.svg)](https://react.dev/)
 [![Google GenAI: Gemini 4](https://img.shields.io/badge/AI-Google_Gemini_4-4285F4.svg)](https://aistudio.google.com/)
 [![Executable: Standalone .EXE](https://img.shields.io/badge/Windows-Native_Desktop_.EXE-00e676.svg)]()
-[![Tests: 166 Passing](https://img.shields.io/badge/Tests-166%2F166_Passing-brightgreen.svg)]()
+[![Tests: 170 Passing](https://img.shields.io/badge/Tests-170%2F170_Passing-brightgreen.svg)]()
 
 ---
 
@@ -26,7 +26,8 @@
      - **Multi-Cell Region Selection**: Click-and-drag or `Shift+Click` any rectangular block of cells and click **`✨ Ask Gemini About N Cells`** for zone-level trend and smoothness analysis.
      - **4-Cell Bilinear VE Attribution**: Matches Terminator X ECU interpolation across straddling cells with `-3.0 PSI` fuel-pressure sag interlock, MAT/high-IAT (`> 165°F`) rejection, session autosave/restore, and revision rollback.
      - **Opt-In Add-Only Boost Safety Extrapolation**: Carries strictly positive (`+fuel`) trims upward into unvisited boost rows (`> 105 kPa`) so unexpected boost spikes land rich, never lean.
-     - **WOT Multi-Trace Pull Chart & Pull-to-Pull Deltas**: Visualizes RPM, Boost, Measured vs. Target AFR, and Rail Differential after every pass, plus Bank 1 vs. Bank 2 wideband imbalance alerts and 1-click standalone HTML session report export.
+     - **Interactive Smooth & Cell Nudge + Knock Spark Pulls**: Drag-select any VE zone to apply Terminator X-style 2D **`🌊 Smooth`**, **`±1% / ±2%`** fine nudges, or opt-in **`⚡ Pull Knock Timing`** into Chunk `0x00A1` on `.terx` save.
+     - **Datalog Browser, Timeline Replay Scrubber & Virtual Dyno**: Pick any saved `.dl`/`.dlz` pass to scrub/play back live across both **Live Dash** gauges and the **16×16 Live Cell Tracer**, record live CAN passes to CSV, and view **Virtual Dyno (WHP / WTQ)** curves right inside the WOT Pull Chart.
    - **`🛠️ Startup Tune`**: Offline physics-based safe first-fire calibration generator for new builds:
      - Enter engine family, displacement, compression, heads, cam profile, aspiration/boost, MAP sensor, fuel type, injector size/pressure, ignition trigger, and transmission (Manual / Non-ECU Auto / 4L60E / 4L80E) — or load one of 5 starter presets.
      - Computes estimated flywheel HP, effective injector flow, and **Peak Injector Duty Cycle (IDC%)**, flagging undersized injectors, undersized MAP sensors, and pump-gas boost risks before first fire.
@@ -139,7 +140,7 @@ pytest -q
 
 ```text
 All checks passed!
-166 passed in 5.68s
+170 passed in 5.56s
 ```
 
 ---

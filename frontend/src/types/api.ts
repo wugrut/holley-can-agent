@@ -100,6 +100,22 @@ export interface SafetyAlert {
   message: string;
 }
 
+export interface VirtualDynoPoint {
+  rpm: number;
+  whp: number;
+  wtq: number;
+}
+
+export interface VirtualDynoCurve {
+  available: boolean;
+  weight_lbs: number;
+  peak_whp: number;
+  peak_whp_rpm: number;
+  peak_wtq: number;
+  peak_wtq_rpm: number;
+  points: VirtualDynoPoint[];
+}
+
 export interface PullScorecard {
   verdict?: string;
   summary?: string;
@@ -114,6 +130,7 @@ export interface PullScorecard {
   max_knock_retard_deg?: number;
   safety_level?: "info" | "warning" | "critical";
   safety_alerts?: SafetyAlert[];
+  virtual_dyno?: VirtualDynoCurve | null;
   trace?: Array<{
     t?: number;
     rpm?: number;
@@ -160,6 +177,7 @@ export interface VeCell {
   knock_deg: number;
   spark_deg?: number | null;
   suggested_spark_pull_deg?: number;
+  manual_override?: boolean;
 }
 
 export interface VeMatrixRow {
@@ -201,6 +219,7 @@ export interface VeMatrixPayload {
   loaded_terx_comment: string | null;
   last_datalog_embedded_tune?: string | null;
   tune_mismatch_warning?: string | null;
+  knock_cells?: number;
   base_fuel_psi?: number;
   rows: VeMatrixRow[];
   holley_tsv_ve: string;
@@ -426,4 +445,33 @@ export interface VehicleProfileData {
   final_drive_ratio: number;
   tire_diameter_in: number;
   limits: VehicleProfileLimits;
+}
+
+export interface DiscoveredDatalogEntry {
+  name: string;
+  path: string;
+  size_bytes?: number;
+  modified?: number;
+}
+
+export interface ReplayFrame {
+  t: number;
+  channels: Record<string, number>;
+}
+
+export interface ReplayDataPayload {
+  status: string;
+  filename: string;
+  path: string;
+  total_rows: number;
+  duration_s: number;
+  frames: ReplayFrame[];
+  message?: string;
+}
+
+export interface RunLogSession {
+  id: number;
+  name: string;
+  start_time: number;
+  end_time?: number | null;
 }

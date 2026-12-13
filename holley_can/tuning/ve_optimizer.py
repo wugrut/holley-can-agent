@@ -165,7 +165,10 @@ class VETableOptimizer:
         self.loaded_terx_comment: Optional[str] = None
         self.loaded_terx_cal: Optional[TerxCalibration] = None
         self.custom_spark_table: Optional[List[List[float]]] = None
+        self.manual_ve_overrides: Dict[tuple[int, int], float] = {}
         self.last_datalog_embedded_tune: Optional[str] = None
+        self.last_export_spark_patched: bool = False
+        self.last_export_knock_pulled: int = 0
         self.lambda_samples: int = 0
 
         self.rpm_axis = list(RPM_AXIS)
@@ -227,6 +230,7 @@ class VETableOptimizer:
             self.staging_rejected_samples = 0
             self.enrichment_rejected_samples = 0
             self.lambda_samples = 0
+            self.manual_ve_overrides.clear()
             self.last_datalog_embedded_tune = None
             self._prev_ts = None
             self._prev_tps = None
@@ -267,6 +271,7 @@ class VETableOptimizer:
             "cells_populated": payload.get("cells_populated", 0),
             "total_samples": self.total_samples_ingested,
             "grid_data": grid_data,
+            "manual_ve_overrides": {f"{m}:{r}": v for (m, r), v in self.manual_ve_overrides.items()},
         }
         self.tune_history.append(rev)
         if len(self.tune_history) > 20:
@@ -298,6 +303,14 @@ class VETableOptimizer:
                     acc.sum_knock = d["sum_knock"]
                     acc.fuel_psi_drop_hits = d["fuel_psi_drop_hits"]
             self.total_samples_ingested = target_rev.get("total_samples", 0)
+            saved_ov = target_rev.get("manual_ve_overrides") or {}
+            self.manual_ve_overrides = {}
+            for k, v in saved_ov.items():
+                try:
+                    m_s, r_s = k.split(":")
+                    self.manual_ve_overrides[(int(m_s), int(r_s))] = float(v)
+                except Exception:
+                    pass
             self.last_source = f"{target_rev.get('source', 'unknown')} (Reverted to {rev_id})"
             return self.get_matrix_payload()
 
@@ -398,6 +411,7 @@ class VETableOptimizer:
             self.loaded_terx_comment = cal.tune_comment or (cal.filepath.name if cal.filepath else "Loaded .terx")
             self.loaded_terx_cal = cal
             self.custom_spark_table = None
+            self.manual_ve_overrides.clear()
             self.grid = [[VECellAccumulator() for _ in range(16)] for _ in range(16)]
             self.total_samples_ingested = 0
             self.last_source = f"TERX: {cal.filepath.name if cal.filepath else 'custom'}"
@@ -435,6 +449,7 @@ class VETableOptimizer:
             self.loaded_terx_path = None
             self.loaded_terx_cal = None
             self.loaded_terx_comment = label
+            self.manual_ve_overrides.clear()
             if base_fuel_psi is not None and base_fuel_psi > 10.0:
                 self.base_fuel_psi = float(base_fuel_psi)
             self.grid = [[VECellAccumulator() for _ in range(16)] for _ in range(16)]
@@ -443,16 +458,103 @@ class VETableOptimizer:
             self._invalidate_cache()
             return self.get_matrix_payload(include_learn=True)
 
+    def nudge_ve_cells(
+        self,
+        cells_desc: List[tuple[int, int]],
+        pct_delta: float,
+        include_learn: bool = True,
+        boost_safety_extrapolate: bool = False,
+    ) -> Dict[str, Any]:
+        """Nudge selected (row_desc_idx, col_idx) cells by pct_delta (e.g., +1.0% or -2.0%)."""
+        pct_clamped = max(-10.0, min(10.0, float(pct_delta)))
+        with self._lock:
+            payload = self.get_matrix_payload(
+                include_learn=include_learn,
+                include_comparison=False,
+                boost_safety_extrapolate=boost_safety_extrapolate,
+            )
+            rows = payload["rows"]
+            touched = 0
+            for row_desc, col_idx in cells_desc:
+                if not (0 <= row_desc < 16 and 0 <= col_idx < 16):
+                    continue
+                cur_ve = float(rows[row_desc]["cells"][col_idx]["recommended_ve"])
+                new_ve = round(max(15.0, min(160.0, cur_ve * (1.0 + pct_clamped / 100.0))), 1)
+                m_idx = 15 - row_desc
+                self.manual_ve_overrides[(m_idx, col_idx)] = new_ve
+                touched += 1
+            if touched > 0:
+                self._invalidate_cache()
+                self.save_revision(note=f"Manual nudge {pct_clamped:+.1f}% ({touched} cells)")
+            return self.get_matrix_payload(
+                include_learn=include_learn,
+                boost_safety_extrapolate=boost_safety_extrapolate,
+            )
+
+    def smooth_ve_cells(
+        self,
+        cells_desc: Optional[List[tuple[int, int]]] = None,
+        strength: float = 0.5,
+        include_learn: bool = True,
+        boost_safety_extrapolate: bool = False,
+    ) -> Dict[str, Any]:
+        """
+        Apply Terminator X-style 2D neighbor-weighted smoothing across selected (row_desc_idx, col_idx)
+        cells (or the entire 16x16 table if cells_desc is omitted/empty).
+        """
+        alpha = max(0.1, min(0.9, float(strength)))
+        with self._lock:
+            payload = self.get_matrix_payload(
+                include_learn=include_learn,
+                include_comparison=False,
+                boost_safety_extrapolate=boost_safety_extrapolate,
+            )
+            grid_ve = [[float(c["recommended_ve"]) for c in row["cells"]] for row in payload["rows"]]
+            targets = (
+                [(r, c) for r, c in cells_desc if 0 <= r < 16 and 0 <= c < 16]
+                if cells_desc
+                else [(r, c) for r in range(16) for c in range(16)]
+            )
+            if not targets:
+                return payload
+
+            for row_desc, col_idx in targets:
+                center = grid_ve[row_desc][col_idx]
+                w_sum = 0.0
+                v_sum = 0.0
+                for dr in (-1, 0, 1):
+                    for dc in (-1, 0, 1):
+                        if dr == 0 and dc == 0:
+                            continue
+                        nr, nc = row_desc + dr, col_idx + dc
+                        if 0 <= nr < 16 and 0 <= nc < 16:
+                            w = 2.0 if (dr == 0 or dc == 0) else 1.0
+                            v_sum += grid_ve[nr][nc] * w
+                            w_sum += w
+                if w_sum > 0.0:
+                    neighbor_avg = v_sum / w_sum
+                    smoothed = round(max(15.0, min(160.0, center * (1.0 - alpha) + neighbor_avg * alpha)), 1)
+                    m_idx = 15 - row_desc
+                    self.manual_ve_overrides[(m_idx, col_idx)] = smoothed
+
+            self._invalidate_cache()
+            self.save_revision(note=f"Smooth ({len(targets)} cells)")
+            return self.get_matrix_payload(
+                include_learn=include_learn,
+                boost_safety_extrapolate=boost_safety_extrapolate,
+            )
+
     def export_to_terx(
         self,
         target_path: Union[str, Path],
         source_path: Optional[Union[str, Path]] = None,
         include_learn: bool = True,
         boost_safety_extrapolate: bool = False,
+        apply_knock_spark_pull: bool = False,
     ) -> TerxCalibration:
         """
-        Export the recommended VE table directly into a .terx calibration file.
-        If source_path is omitted, uses the previously loaded .terx path.
+        Export the recommended VE table (and optionally knock-driven spark pulls) directly
+        into a .terx calibration file. If source_path is omitted, uses the loaded .terx path.
         """
         src = source_path or self.loaded_terx_path
         if not src:
@@ -466,6 +568,13 @@ class VETableOptimizer:
         )
 
         new_ve_grid = [[self.default_base_ve[m][r] for r in range(16)] for m in range(16)]
+        new_spark_grid = (
+            [[float(v) for v in row] for row in cal.base_spark_table]
+            if cal.base_spark_table is not None
+            else None
+        )
+        knock_pulled = 0
+
         for row in payload["rows"]:
             for cell in row["cells"]:
                 m_val = cell["map_kpa"]
@@ -473,8 +582,22 @@ class VETableOptimizer:
                 m_idx = _nearest_index(self.map_axis, m_val)
                 r_idx = _nearest_index(self.rpm_axis, r_val)
                 new_ve_grid[m_idx][r_idx] = float(cell["recommended_ve"])
+                if (
+                    apply_knock_spark_pull
+                    and new_spark_grid is not None
+                    and float(cell.get("suggested_spark_pull_deg") or 0.0) > 0.0
+                ):
+                    pull = float(cell["suggested_spark_pull_deg"])
+                    new_spark_grid[m_idx][r_idx] = round(max(4.0, new_spark_grid[m_idx][r_idx] - pull), 1)
+                    knock_pulled += 1
 
         cal.update_ve_table(new_ve_grid)
+        spark_patched = False
+        if apply_knock_spark_pull and new_spark_grid is not None and knock_pulled > 0:
+            spark_patched = cal.update_spark_table(new_spark_grid)
+
+        self.last_export_spark_patched = spark_patched
+        self.last_export_knock_pulled = knock_pulled
         cal.save(target_path)
         return cal
 
@@ -949,6 +1072,17 @@ class VETableOptimizer:
                         cell["projected"] = True
                         cell["projected_from_map_kpa"] = carried_from_map
                         projected_cells += 1
+
+        # Apply any manual Smooth / Nudge VE overrides on top of recommended_ve
+        if self.manual_ve_overrides and rows_out:
+            for (m_idx, r_idx), override_ve in self.manual_ve_overrides.items():
+                row_desc_idx = 15 - m_idx
+                if 0 <= row_desc_idx < len(rows_out) and 0 <= r_idx < len(rows_out[row_desc_idx]["cells"]):
+                    cell = rows_out[row_desc_idx]["cells"][r_idx]
+                    base_ve = max(1.0, float(cell["base_ve"]))
+                    cell["recommended_ve"] = round(float(override_ve), 1)
+                    cell["correction_pct"] = round(((cell["recommended_ve"] - base_ve) / base_ve) * 100.0, 1)
+                    cell["manual_override"] = True
 
         tsv_ve_lines = [
             "\t".join(f"{c['recommended_ve']:.1f}" for c in row["cells"])

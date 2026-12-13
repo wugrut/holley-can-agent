@@ -2,8 +2,11 @@ import type {
   ChannelsCatalogResponse,
   CopilotAskResponse,
   CopilotStatusResponse,
+  DiscoveredDatalogEntry,
   HardwareAdaptersResponse,
   HardwareStatusResponse,
+  ReplayDataPayload,
+  RunLogSession,
   StartupBuildSpec,
   StartupPreset,
   StartupTuneResponse,
@@ -162,11 +165,19 @@ export const api = {
     }>("/api/terx/upload", { method: "POST", body: form });
   },
 
-  exportTerx(includeLearn = true, sourcePath?: string | null, boostSafetyExtrapolate = false) {
+  exportTerx(
+    includeLearn = true,
+    sourcePath?: string | null,
+    boostSafetyExtrapolate = false,
+    applyKnockSparkPull = false
+  ) {
     return jsonFetch<{
       status: string;
       filename?: string;
+      output_filename?: string;
       output_path?: string;
+      spark_patched?: boolean;
+      knock_cells_pulled?: number;
       message?: string;
     }>("/api/terx/export", {
       method: "POST",
@@ -175,8 +186,86 @@ export const api = {
         include_learn: includeLearn,
         source_path: sourcePath || undefined,
         boost_safety_extrapolate: boostSafetyExtrapolate,
+        apply_knock_spark_pull: applyKnockSparkPull,
       }),
     });
+  },
+
+  smoothVeCells(
+    cells: Array<[number, number]>,
+    strength = 0.5,
+    includeLearn = true,
+    boostSafetyExtrapolate = false
+  ) {
+    return jsonFetch<{ status: string; matrix: VeMatrixPayload; message?: string }>("/api/optimizer/smooth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        cells,
+        strength,
+        include_learn: includeLearn,
+        boost_safety_extrapolate: boostSafetyExtrapolate,
+      }),
+    });
+  },
+
+  nudgeVeCells(
+    cells: Array<[number, number]>,
+    pctDelta: number,
+    includeLearn = true,
+    boostSafetyExtrapolate = false
+  ) {
+    return jsonFetch<{ status: string; matrix: VeMatrixPayload; message?: string }>("/api/optimizer/nudge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        cells,
+        pct_delta: pctDelta,
+        include_learn: includeLearn,
+        boost_safety_extrapolate: boostSafetyExtrapolate,
+      }),
+    });
+  },
+
+  discoverDatalogs() {
+    return jsonFetch<{ datalogs: DiscoveredDatalogEntry[]; tunes: DiscoveredDatalogEntry[] }>("/api/datalogs/discover");
+  },
+
+  ingestDatalogByPath(path: string) {
+    return jsonFetch<{ status: string; matrix?: VeMatrixPayload; message?: string }>("/api/optimizer/ingest_datalog", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path }),
+    });
+  },
+
+  getReplayFrames(path?: string, maxFrames = 500): Promise<ReplayDataPayload> {
+    return jsonFetch("/api/datalogs/replay_frames", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: path || undefined, max_frames: maxFrames }),
+    });
+  },
+
+  startRunLog(name = "street_pass") {
+    return jsonFetch<{ status: string; session_id: number; name: string }>(
+      `/api/log/start?name=${encodeURIComponent(name)}`,
+      { method: "POST" }
+    );
+  },
+
+  stopRunLog() {
+    return jsonFetch<{ status: string; session_id?: number; message?: string }>("/api/log/stop", {
+      method: "POST",
+    });
+  },
+
+  getRunLogStatus() {
+    return jsonFetch<{ logging: boolean; session: RunLogSession | null }>("/api/log/status");
+  },
+
+  getRunLogSessions() {
+    return jsonFetch<{ sessions: RunLogSession[] }>("/api/log/sessions");
   },
 
   getStartupPresets() {

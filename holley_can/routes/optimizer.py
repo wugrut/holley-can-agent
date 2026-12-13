@@ -152,6 +152,127 @@ def register(app: FastAPI, ctx) -> None:
         pull_detector.recent_scorecards.clear()
         return {"status": "success", "matrix": matrix_with_context()}
 
+    @app.post("/api/optimizer/smooth")
+    async def optimizer_smooth(payload: Optional[dict] = None):
+        """Apply Terminator X-style 2D neighbor smoothing to selected VE cells or full table."""
+        body = payload or {}
+        raw_cells = body.get("cells") or []
+        cells = [(int(c[0]), int(c[1])) for c in raw_cells if isinstance(c, (list, tuple)) and len(c) == 2]
+        strength = float(body.get("strength", 0.5))
+        include_learn = bool(body.get("include_learn", True))
+        boost_extrap = bool(body.get("boost_safety_extrapolate", False))
+        ve_optimizer.smooth_ve_cells(
+            cells_desc=cells or None,
+            strength=strength,
+            include_learn=include_learn,
+            boost_safety_extrapolate=boost_extrap,
+        )
+        return {
+            "status": "success",
+            "matrix": matrix_with_context(
+                include_learn=include_learn,
+                boost_safety_extrapolate=boost_extrap,
+            ),
+        }
+
+    @app.post("/api/optimizer/nudge")
+    async def optimizer_nudge(payload: dict):
+        """Nudge selected VE cells by a percentage delta (e.g. +1%, -1%, +2%, -2%)."""
+        raw_cells = (payload or {}).get("cells") or []
+        cells = [(int(c[0]), int(c[1])) for c in raw_cells if isinstance(c, (list, tuple)) and len(c) == 2]
+        if not cells:
+            return {"status": "error", "message": "Select one or more cells to nudge."}
+        pct_delta = float((payload or {}).get("pct_delta", 0.0))
+        include_learn = bool((payload or {}).get("include_learn", True))
+        boost_extrap = bool((payload or {}).get("boost_safety_extrapolate", False))
+        ve_optimizer.nudge_ve_cells(
+            cells_desc=cells,
+            pct_delta=pct_delta,
+            include_learn=include_learn,
+            boost_safety_extrapolate=boost_extrap,
+        )
+        return {
+            "status": "success",
+            "matrix": matrix_with_context(
+                include_learn=include_learn,
+                boost_safety_extrapolate=boost_extrap,
+            ),
+        }
+
+    @app.post("/api/datalogs/replay_frames")
+    async def datalog_replay_frames(payload: Optional[dict] = None):
+        """Return downsampled timeline frames from a .dl/.dlz/.csv datalog for UI playback scrubbing."""
+        from ..dl_parser import HolleyDatalogParser, discover_local_holley_files
+
+        body = payload or {}
+        file_path = body.get("path")
+        max_frames = max(60, min(1200, int(body.get("max_frames", 500))))
+
+        if not file_path:
+            found = await asyncio.to_thread(discover_local_holley_files)
+            if not found["datalogs"]:
+                return {"status": "error", "message": "No .dl or .dlz datalog files found on disk."}
+            file_path = found["datalogs"][0]["path"]
+        else:
+            file_path = str(validate_allowed_path(file_path, (".dl", ".dlz", ".csv"), extra_allowed_dirs))
+
+        replay_keys = (
+            "rpm",
+            "map_kpa",
+            "tps",
+            "afr_avg",
+            "afr_left",
+            "afr_right",
+            "target_afr",
+            "closed_loop_comp",
+            "current_learn",
+            "fuel_pressure",
+            "coolant_temp",
+            "iat",
+            "ignition_timing",
+            "knock_retard",
+            "oil_pressure",
+            "battery_voltage",
+            "vehicle_speed",
+            "injector_duty",
+            "iac_position",
+            "trans_gear",
+            "baro_kpa",
+        )
+
+        def _extract_frames():
+            parser = HolleyDatalogParser(file_path)
+            rows = parser.parse_rows()
+            if not rows:
+                return Path(file_path).name, 0, 0.0, []
+            step = max(1, len(rows) // max_frames)
+            t0 = float(rows[0].get("timestamp_s") or rows[0].get("timestamp") or 0.0)
+            frames = []
+            for i in range(0, len(rows), step):
+                r = rows[i]
+                t_val = float(r.get("timestamp_s") or r.get("timestamp") or (t0 + i * 0.05))
+                ch = {}
+                for k in replay_keys:
+                    if k in r and r[k] is not None:
+                        ch[k] = round(float(r[k]), 2)
+                frames.append({"t": round(max(0.0, t_val - t0), 2), "channels": ch})
+            duration = frames[-1]["t"] if frames else 0.0
+            return Path(file_path).name, len(rows), duration, frames
+
+        try:
+            fname, total_rows, duration_s, frames = await asyncio.to_thread(_extract_frames)
+            return {
+                "status": "success",
+                "filename": fname,
+                "path": file_path,
+                "total_rows": total_rows,
+                "duration_s": duration_s,
+                "frames": frames,
+            }
+        except Exception as e:
+            logger.error("Failed to build replay frames for %s: %s", file_path, e)
+            return {"status": "error", "message": str(e)}
+
     @app.get("/api/optimizer/history")
     async def optimizer_get_history():
         """Returns list of past tune revisions in this session."""

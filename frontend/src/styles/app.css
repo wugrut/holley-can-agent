@@ -2789,3 +2789,68 @@ body {
   color: #fca5a5;
   font-weight: 700;
 }
+
+/* ─── Timeline Replay Scrubber Bar ──────────────────────────────────────── */
+.replay-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 16px;
+  background: linear-gradient(90deg, rgba(225, 29, 42, 0.16) 0%, #141720 40%, #141720 100%);
+  border-bottom: 1px solid rgba(225, 29, 42, 0.45);
+  flex-wrap: wrap;
+}
+
+.replay-bar-left,
+.replay-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.replay-bar-center {
+  flex: 1;
+  min-width: 220px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.replay-badge {
+  background: #e11d2a;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  letter-spacing: 0.5px;
+}
+
+.replay-filename {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: #f8fafc;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.replay-scrubber {
+  flex: 1;
+  accent-color: #e11d2a;
+  cursor: pointer;
+}
+
+.replay-time,
+.replay-live-stats {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: #d1d5db;
+  white-space: nowrap;
+}
+
+.datalog-browser-row {
+  cursor: default !important;
+}

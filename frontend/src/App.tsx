@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CopilotPanel } from "./components/CopilotPanel";
+import { DatalogBrowserModal } from "./components/DatalogBrowserModal";
 import { Header, type AppViewMode } from "./components/Header";
 import { LiveAlertToasts } from "./components/LiveAlertToasts";
 import { LiveDash } from "./components/LiveDash";
+import { ReplayBar } from "./components/ReplayBar";
 import { SafetyBanner } from "./components/SafetyBanner";
 import { StartupTunePanel } from "./components/StartupTunePanel";
 import { TunePickerModal } from "./components/TunePickerModal";
@@ -16,6 +18,8 @@ import type {
   ChatMessage,
   CopilotStatusResponse,
   LiveAlert,
+  LiveChannel,
+  ReplayDataPayload,
   TerxCalibrationSummary,
   TuneRevision,
   VeMatrixPayload,
@@ -73,6 +77,9 @@ export function App() {
   const [tunePickerOpen, setTunePickerOpen] = useState(false);
   const [tunePickerIsStartup, setTunePickerIsStartup] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [logBrowserOpen, setLogBrowserOpen] = useState(false);
+  const [replayData, setReplayData] = useState<ReplayDataPayload | null>(null);
+  const [replayIdx, setReplayIdx] = useState(0);
   const [promptOnStartup, setPromptOnStartup] = useState<boolean>(() => readPromptOnStartup());
   const [recentTunePaths, setRecentTunePaths] = useState<string[]>(() => readRecentTunes());
 
@@ -131,8 +138,25 @@ export function App() {
     },
   });
 
+  const effectiveChannels = useMemo<Record<string, LiveChannel>>(() => {
+    if (!replayData || replayData.frames.length === 0) return channels;
+    const frame = replayData.frames[Math.min(replayIdx, replayData.frames.length - 1)];
+    if (!frame) return channels;
+    const out: Record<string, LiveChannel> = {};
+    for (const [name, val] of Object.entries(frame.channels)) {
+      out[name] = {
+        name,
+        label: name.toUpperCase(),
+        unit: "",
+        value: val,
+        timestamp: frame.t,
+      };
+    }
+    return out;
+  }, [replayData, replayIdx, channels]);
+
   const liveRpm = channels.rpm?.value ?? 0;
-  const isEngineRunning = liveRpm > 400;
+  const isEngineRunning = !replayData && liveRpm > 400;
 
   useEffect(() => {
     if (!isEngineRunning) return;
@@ -283,6 +307,35 @@ export function App() {
     handleRefreshTerxList();
   }, [handleRefreshTerxList]);
 
+  const handleIngestDatalogPath = useCallback(
+    async (path: string, name: string) => {
+      const res = await api.ingestDatalogByPath(path);
+      if (res.status !== "success") {
+        throw new Error(res.message || "Failed to load datalog.");
+      }
+      setActiveLogName(name);
+      if (res.matrix) {
+        setMatrix(res.matrix);
+        if (res.matrix.tune_history) setRevisions(res.matrix.tune_history);
+      }
+      appendMessage("assistant", "DATALOG INGESTED", `Loaded **${name}** into the 16×16 VE Optimizer.`);
+    },
+    [appendMessage]
+  );
+
+  const handleStartReplay = useCallback(
+    async (path: string, name: string) => {
+      const res = await api.getReplayFrames(path, 500);
+      if (res.status !== "success" || !res.frames?.length) {
+        throw new Error(res.message || "No replayable telemetry frames found in this datalog.");
+      }
+      setReplayData(res);
+      setReplayIdx(0);
+      setActiveLogName(`Replay: ${name}`);
+    },
+    []
+  );
+
   return (
     <>
       <Header
@@ -338,6 +391,15 @@ export function App() {
         </div>
       )}
 
+      {replayData && (
+        <ReplayBar
+          replay={replayData}
+          frameIndex={replayIdx}
+          onFrameIndexChange={setReplayIdx}
+          onExit={() => setReplayData(null)}
+        />
+      )}
+
       <SafetyBanner
         alerts={matrix?.safety_alerts || []}
         level={matrix?.safety_level || "info"}
@@ -367,10 +429,11 @@ export function App() {
             }}
             onAsk={handleAsk}
             onUploadDatalog={handleUploadDatalog}
+            onOpenDatalogBrowser={() => setLogBrowserOpen(true)}
           />
           <VeOptimizerPanel
             matrix={matrix}
-            channels={channels}
+            channels={effectiveChannels}
             includeLearn={includeLearn}
             boostExtrapolate={boostExtrapolate}
             revisions={revisions}
@@ -387,13 +450,32 @@ export function App() {
               if (res.matrix) setMatrix(res.matrix);
             }}
             onOpenTunePicker={handleOpenTunePicker}
-            onExportTerx={async () => {
-              const res = await api.exportTerx(includeLearn, matrix?.loaded_terx_path, boostExtrapolate);
+            onSmoothCells={async (cells) => {
+              const res = await api.smoothVeCells(cells, 0.5, includeLearn, boostExtrapolate);
+              if (res.matrix) {
+                setMatrix(res.matrix);
+                if (res.matrix.tune_history) setRevisions(res.matrix.tune_history);
+              }
+            }}
+            onNudgeCells={async (cells, pctDelta) => {
+              const res = await api.nudgeVeCells(cells, pctDelta, includeLearn, boostExtrapolate);
+              if (res.matrix) {
+                setMatrix(res.matrix);
+                if (res.matrix.tune_history) setRevisions(res.matrix.tune_history);
+              }
+            }}
+            onExportTerx={async (applyKnockSparkPull) => {
+              const res = await api.exportTerx(
+                includeLearn,
+                matrix?.loaded_terx_path,
+                boostExtrapolate,
+                applyKnockSparkPull
+              );
               appendMessage(
                 "assistant",
                 "TERX EXPORT",
                 res.status === "success"
-                  ? `Saved calibrated tune to ${res.output_path || res.filename}`
+                  ? `${res.message || `Saved calibrated tune to ${res.output_path || res.output_filename || res.filename}`}`
                   : res.message || "Export failed."
               );
             }}
@@ -426,7 +508,7 @@ export function App() {
           onOpenTunePicker={handleOpenTunePicker}
         />
       ) : (
-        <LiveDash channels={channels} historyRef={historyRef} catalog={catalog} fps={fps} />
+        <LiveDash channels={effectiveChannels} historyRef={historyRef} catalog={catalog} fps={replayData ? 20 : fps} />
       )}
 
       <TunePickerModal
@@ -464,6 +546,13 @@ export function App() {
             msg || `Active vehicle profile updated to **${profile.vehicle}** (${profile.limits.base_fuel_psi} PSI base rail).`
           );
         }}
+      />
+
+      <DatalogBrowserModal
+        open={logBrowserOpen}
+        onClose={() => setLogBrowserOpen(false)}
+        onLoadDatalog={handleIngestDatalogPath}
+        onReplayDatalog={handleStartReplay}
       />
 
       <LiveAlertToasts

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { DASH_PRESETS, loadCustomPreset, saveCustomPreset } from "../data/presets";
+import { api } from "../services/api";
 import type {
   ChannelCatalogEntry,
   GaugeConfig,
@@ -7,6 +8,7 @@ import type {
   GaugeStyle,
   LiveChannel,
   PresetKey,
+  RunLogSession,
 } from "../types/api";
 import { GaugeTile } from "./GaugeTile";
 import { PrePassChecklist } from "./PrePassChecklist";
@@ -46,6 +48,9 @@ export function LiveDash({ channels, historyRef, catalog, fps }: LiveDashProps) 
   });
   const [peakHold, setPeakHold] = useState(false);
   const [peaks, setPeaks] = useState<Record<string, { min: number; max: number }>>({});
+  const [recording, setRecording] = useState(false);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
+  const [sessions, setSessions] = useState<RunLogSession[]>([]);
   const [editMode, setEditMode] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editIndex, setEditIndex] = useState<number>(-1);
@@ -60,6 +65,35 @@ export function LiveDash({ channels, historyRef, catalog, fps }: LiveDashProps) 
   const [formWarn, setFormWarn] = useState("");
   const [formDanger, setFormDanger] = useState("");
   const [formTarget, setFormTarget] = useState("");
+
+  useEffect(() => {
+    api
+      .getRunLogStatus()
+      .then((res) => setRecording(Boolean(res.logging)))
+      .catch(() => {});
+  }, []);
+
+  const toggleRecording = async () => {
+    if (recording) {
+      await api.stopRunLog().catch(() => {});
+      setRecording(false);
+      const list = await api.getRunLogSessions().catch(() => null);
+      if (list) setSessions(list.sessions || []);
+    } else {
+      const label = `pass_${new Date().toISOString().slice(11, 19).replace(/:/g, "")}`;
+      const res = await api.startRunLog(label).catch(() => null);
+      if (res?.status === "success") setRecording(true);
+    }
+  };
+
+  const toggleSessionsDropdown = async () => {
+    const next = !sessionsOpen;
+    setSessionsOpen(next);
+    if (next) {
+      const res = await api.getRunLogSessions().catch(() => null);
+      if (res) setSessions(res.sessions || []);
+    }
+  };
 
   useEffect(() => {
     const entries = Object.entries(channels);
@@ -183,6 +217,51 @@ export function LiveDash({ channels, historyRef, catalog, fps }: LiveDashProps) 
         </div>
 
         <div className="dash-toolbar-right">
+          <button
+            type="button"
+            className={`header-btn ${recording ? "cta-btn" : "secondary-btn"}`}
+            onClick={toggleRecording}
+            title={recording ? "Stop recording live CAN pass to SQLite" : "Record live CAN telemetry pass to SQLite for CSV export"}
+          >
+            <span>{recording ? "⏹" : "⏺"}</span> <span>{recording ? "Stop Rec" : "Rec Pass"}</span>
+          </button>
+          <div className="history-dropdown-wrapper">
+            <button
+              type="button"
+              className="header-btn secondary-btn"
+              onClick={toggleSessionsDropdown}
+              title="Download recorded live CAN passes as CSV"
+            >
+              <span>📋</span> <span>Passes</span>
+            </button>
+            {sessionsOpen && (
+              <div className="history-dropdown">
+                <div className="history-dropdown-header">
+                  <strong>RECORDED CAN PASSES</strong>
+                  <span className="history-hint">Download CSV</span>
+                </div>
+                <div className="history-list">
+                  {sessions.length === 0 ? (
+                    <div className="history-item">No recorded passes yet</div>
+                  ) : (
+                    sessions.slice(0, 15).map((s) => (
+                      <a
+                        key={s.id}
+                        href={`/api/log/export/${s.id}`}
+                        download={`holley_session_${s.id}.csv`}
+                        className="history-item"
+                        style={{ textDecoration: "none", color: "#e5e7eb" }}
+                        onClick={() => setSessionsOpen(false)}
+                      >
+                        <strong>{s.name || `Session #${s.id}`}</strong>
+                        <span>⬇️ CSV</span>
+                      </a>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
           <button
             type="button"
             className={`header-btn secondary-btn ${peakHold ? "active-pill" : ""}`}
