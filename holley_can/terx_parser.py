@@ -88,6 +88,7 @@ class TerxCalibration:
     rpm_axis: List[float] = field(default_factory=list)
     ve_table: List[List[float]] = field(default_factory=list)  # 16 rows (MAP) x 16 cols (RPM)
     base_spark_table: Optional[List[List[float]]] = None
+    _spark_table_payload_offset: Optional[int] = None
 
     # Metadata strings
     tune_comment: str = ""
@@ -225,6 +226,7 @@ class TerxCalibration:
                 avg = sum(floats) / 256.0
                 if 5.0 <= avg <= 42.0 and len(set(floats)) > 10:
                     self.base_spark_table = [list(floats[r * 16 : (r + 1) * 16]) for r in range(16)]
+                    self._spark_table_payload_offset = i
                     break
 
     def get_ve_cell(self, row: int, col: int) -> float:
@@ -249,6 +251,56 @@ class TerxCalibration:
             raise ValueError("new_table must be a 16x16 2D matrix")
         self.ve_table = [[float(val) for val in row] for row in new_table]
         self._sync_ve_table_to_chunk()
+
+    def update_fuel_axes(self, new_map_axis: List[float], new_rpm_axis: List[float]) -> None:
+        """Update the 16-point MAP (kPa) and RPM axes in Chunk 0x00A7."""
+        if len(new_map_axis) != 16 or len(new_rpm_axis) != 16:
+            raise ValueError("MAP and RPM axes must each contain exactly 16 breakpoints")
+        fuel_chunk = next((c for c in self.chunks if c.block_id == CHUNK_ID_FUEL_TABLES), None)
+        if not fuel_chunk:
+            raise TerxFormatError("Cannot sync Fuel axes: Chunk 0x00A7 not found")
+
+        self.map_axis = [float(x) for x in new_map_axis]
+        self.rpm_axis = [float(x) for x in new_rpm_axis]
+
+        map_bytes = struct.pack('<16f', *self.map_axis)
+        rpm_bytes = struct.pack('<16f', *self.rpm_axis)
+
+        map_p_off = CHUNK_A7_MAP_AXIS_OFFSET - 12
+        rpm_p_off = CHUNK_A7_RPM_AXIS_OFFSET - 12
+        p_ba = bytearray(fuel_chunk.payload)
+        p_ba[map_p_off : map_p_off + 64] = map_bytes
+        p_ba[rpm_p_off : rpm_p_off + 64] = rpm_bytes
+        fuel_chunk.payload = bytes(p_ba)
+
+        abs_map_off = fuel_chunk.file_offset + CHUNK_A7_MAP_AXIS_OFFSET
+        abs_rpm_off = fuel_chunk.file_offset + CHUNK_A7_RPM_AXIS_OFFSET
+        self.raw_data[abs_map_off : abs_map_off + 64] = map_bytes
+        self.raw_data[abs_rpm_off : abs_rpm_off + 64] = rpm_bytes
+
+    def update_spark_table(self, new_spark_table: List[List[float]]) -> bool:
+        """
+        Update the 16x16 Base Spark Timing table in Chunk 0x00A1 if located.
+        Returns True if the Spark chunk was updated, False if no Spark table was found.
+        """
+        if len(new_spark_table) != 16 or any(len(row) != 16 for row in new_spark_table):
+            raise ValueError("new_spark_table must be a 16x16 2D matrix")
+        spark_chunk = next((c for c in self.chunks if c.block_id == CHUNK_ID_SPARK_CONFIG), None)
+        if not spark_chunk or self._spark_table_payload_offset is None:
+            return False
+
+        self.base_spark_table = [[float(val) for val in row] for row in new_spark_table]
+        flat = [val for row in self.base_spark_table for val in row]
+        spark_bytes = struct.pack('<256f', *flat)
+
+        off = self._spark_table_payload_offset
+        p_ba = bytearray(spark_chunk.payload)
+        p_ba[off : off + 1024] = spark_bytes
+        spark_chunk.payload = bytes(p_ba)
+
+        abs_off = spark_chunk.file_offset + 12 + off
+        self.raw_data[abs_off : abs_off + 1024] = spark_bytes
+        return True
 
     def _sync_ve_table_to_chunk(self) -> None:
         """Serialize current in-memory ve_table back into Chunk 0x00A7 payload and raw_data."""

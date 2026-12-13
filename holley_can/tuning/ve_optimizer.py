@@ -164,6 +164,7 @@ class VETableOptimizer:
         self.loaded_terx_path: Optional[str] = None
         self.loaded_terx_comment: Optional[str] = None
         self.loaded_terx_cal: Optional[TerxCalibration] = None
+        self.custom_spark_table: Optional[List[List[float]]] = None
         self.lambda_samples: int = 0
 
         self.rpm_axis = list(RPM_AXIS)
@@ -385,6 +386,7 @@ class VETableOptimizer:
             self.loaded_terx_path = str(cal.filepath) if cal.filepath else None
             self.loaded_terx_comment = cal.tune_comment or (cal.filepath.name if cal.filepath else "Loaded .terx")
             self.loaded_terx_cal = cal
+            self.custom_spark_table = None
             self.grid = [[VECellAccumulator() for _ in range(16)] for _ in range(16)]
             self.total_samples_ingested = 0
             self.last_source = f"TERX: {cal.filepath.name if cal.filepath else 'custom'}"
@@ -392,6 +394,43 @@ class VETableOptimizer:
             self.save_revision()
 
         return cal
+
+    def load_startup_baseline(
+        self,
+        map_axis: List[float],
+        rpm_axis: List[float],
+        ve_table: List[List[float]],
+        spark_table: Optional[List[List[float]]] = None,
+        label: str = "Startup Base Tune",
+        base_fuel_psi: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """
+        Load a generated startup baseline (MAP/RPM axes, 16x16 Base VE, and optional Base Spark)
+        directly into the live optimizer so the tuner can immediately trace and dial in the build.
+        """
+        if len(map_axis) != 16 or len(rpm_axis) != 16:
+            raise ValueError("MAP and RPM axes must each have 16 breakpoints")
+        if len(ve_table) != 16 or any(len(row) != 16 for row in ve_table):
+            raise ValueError("ve_table must be a 16x16 matrix")
+        with self._lock:
+            self.map_axis = [int(round(x)) for x in map_axis]
+            self.rpm_axis = [int(round(x)) for x in rpm_axis]
+            self.default_base_ve = [[round(float(c), 1) for c in row] for row in ve_table]
+            self.custom_spark_table = (
+                [[round(float(c), 1) for c in row] for row in spark_table]
+                if spark_table and len(spark_table) == 16
+                else None
+            )
+            self.loaded_terx_path = None
+            self.loaded_terx_cal = None
+            self.loaded_terx_comment = label
+            if base_fuel_psi is not None and base_fuel_psi > 10.0:
+                self.base_fuel_psi = float(base_fuel_psi)
+            self.grid = [[VECellAccumulator() for _ in range(16)] for _ in range(16)]
+            self.total_samples_ingested = 0
+            self.last_source = f"STARTUP: {label}"
+            self._invalidate_cache()
+            return self.get_matrix_payload(include_learn=True)
 
     def export_to_terx(
         self,
@@ -740,7 +779,7 @@ class VETableOptimizer:
         spark_table = (
             self.loaded_terx_cal.base_spark_table
             if (self.loaded_terx_cal is not None and self.loaded_terx_cal.base_spark_table)
-            else None
+            else self.custom_spark_table
         )
 
         for m_idx in range(15, -1, -1):

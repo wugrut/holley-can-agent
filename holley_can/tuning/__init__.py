@@ -8,6 +8,13 @@ from .post_pull import (
     compare_scorecards,
     worst_alert_level,
 )
+from .startup_builder import (
+    STARTER_PRESETS,
+    StartupBuildSpec,
+    generate_startup_tune,
+    render_startup_guide_html,
+    resample_2d_table,
+)
 from .ve_optimizer import VECellAccumulator, VETableOptimizer
 from .vehicle_physics import (
     FAIRMONT_PLATFORM_SPEC,
@@ -37,4 +44,9 @@ __all__ = [
     "compare_scorecards",
     "PostPullDetector",
     "AutoHandoffWatcher",
+    "STARTER_PRESETS",
+    "StartupBuildSpec",
+    "generate_startup_tune",
+    "render_startup_guide_html",
+    "resample_2d_table",
 ]

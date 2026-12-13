@@ -2,9 +2,11 @@ import { useState } from "react";
 import { api } from "../services/api";
 import type { CopilotStatusResponse, HardwareAdapterInfo, HardwareStatusResponse } from "../types/api";
 
+export type AppViewMode = "tuning" | "live-dash" | "startup-tune";
+
 interface HeaderProps {
-  mode: "tuning" | "live-dash";
-  onModeChange: (mode: "tuning" | "live-dash") => void;
+  mode: AppViewMode;
+  onModeChange: (mode: AppViewMode) => void;
   wsConnected: boolean;
   copilotStatus: CopilotStatusResponse | null;
   audioMuted: boolean;
@@ -126,6 +128,16 @@ export function Header({
               title="AI Calibration Copilot & 16×16 VE / Spark Table Studio"
             >
               <span>🎯</span> <span>Tuning Studio</span>
+            </button>
+            <button
+              type="button"
+              className={`view-tab-btn ${mode === "startup-tune" ? "active" : ""}`}
+              role="tab"
+              aria-selected={mode === "startup-tune"}
+              onClick={() => onModeChange("startup-tune")}
+              title="Generate a safe first-fire startup base tune from your engine & drivetrain specs"
+            >
+              <span>🛠️</span> <span>Startup Tune</span>
             </button>
           </nav>
         </div>

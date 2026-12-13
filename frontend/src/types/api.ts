@@ -295,3 +295,107 @@ export interface WsAutoTuneEvent {
   gemini_answer?: string | null;
   timestamp: number;
 }
+
+export interface StartupBuildSpec {
+  build_name: string;
+  engine_family: string;
+  cylinders: number;
+  displacement_cid: number;
+  compression_ratio: number;
+  head_material: "aluminum" | "iron";
+  cam_profile: "stock" | "mild_street" | "stage2_choppy" | "aggressive_race";
+  redline_rpm: number;
+  aspiration: "na" | "turbo" | "supercharger_centri" | "supercharger_pd";
+  target_boost_psi: number;
+  intercooler: "none" | "air_to_air" | "air_to_water";
+  map_sensor_bar: number;
+  fuel_type: "pump_87" | "pump_91" | "pump_93" | "e85" | "race_110";
+  injector_lb_hr: number;
+  injector_rated_psi: number;
+  base_fuel_psi: number;
+  boost_referenced_fpr: boolean;
+  ignition_trigger: "ls_24x" | "ls_58x" | "crank_hall" | "mag_distributor" | "tfi_hei";
+  transmission: "manual" | "non_ecu_auto" | "4l60e" | "4l80e";
+  converter_stall_rpm: number;
+  rear_gear: number;
+  tire_diameter_in: number;
+}
+
+export interface StartupPreset {
+  id: string;
+  name: string;
+  description: string;
+  spec: StartupBuildSpec;
+}
+
+export interface StartupTuneWarning {
+  level: "info" | "warning" | "critical";
+  title: string;
+  detail: string;
+}
+
+export interface StartupTuneRow {
+  map_kpa: number;
+  boost_psig: number;
+  ve: number[];
+  spark: number[];
+  afr: number[];
+}
+
+export interface StartupWarmupRow {
+  ect_f: number;
+  target_idle_rpm: number;
+  cranking_fuel_pct: number;
+  afterstart_enrich_pct: number;
+  iac_park_pct: number;
+}
+
+export interface StartupTuneResponse {
+  status: string;
+  spec: StartupBuildSpec;
+  summary: {
+    engine_label: string;
+    cam_label: string;
+    fuel_label: string;
+    est_flywheel_hp: number;
+    effective_injector_lb_hr: number;
+    required_fuel_lb_hr: number;
+    est_peak_idc_pct: number;
+    max_needed_kpa: number;
+    recommended_map_bar: number;
+    hot_idle_rpm: number;
+    idle_spark_deg: number;
+    na_wot_spark_deg: number;
+    peak_boost_spark_deg: number;
+    safe_rich_margin_pct: number;
+  };
+  warnings: StartupTuneWarning[];
+  rpm_axis: number[];
+  map_axis_asc: number[];
+  map_axis_desc: number[];
+  ve_table_asc: number[][];
+  spark_table_asc: number[][];
+  afr_table_asc: number[][];
+  rows_desc: StartupTuneRow[];
+  tsv: {
+    ve: string;
+    spark: string;
+    afr: string;
+    rpm_axis: string;
+    map_axis_desc: string;
+  };
+  warmup_schedule: StartupWarmupRow[];
+  transmission_baseline: {
+    type: string;
+    wot_1_2: string;
+    wot_2_3: string;
+    wot_3_4: string;
+    tcc_lockup: string;
+    guidance: string;
+  };
+  wizard_checklist: Array<{
+    section: string;
+    items: string[];
+  }>;
+  first_fire_steps: string[];
+}

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { CopilotPanel } from "./components/CopilotPanel";
-import { Header } from "./components/Header";
+import { Header, type AppViewMode } from "./components/Header";
 import { LiveAlertToasts } from "./components/LiveAlertToasts";
 import { LiveDash } from "./components/LiveDash";
 import { SafetyBanner } from "./components/SafetyBanner";
+import { StartupTunePanel } from "./components/StartupTunePanel";
 import { TunePickerModal } from "./components/TunePickerModal";
 import { VeOptimizerPanel } from "./components/VeOptimizerPanel";
 import { useTelemetrySocket } from "./hooks/useTelemetrySocket";
@@ -54,7 +55,7 @@ function nowLabel(): string {
 }
 
 export function App() {
-  const [mode, setMode] = useState<"tuning" | "live-dash">("tuning");
+  const [mode, setMode] = useState<AppViewMode>("tuning");
   const [catalog, setCatalog] = useState<ChannelCatalogEntry[]>([]);
   const [copilotStatus, setCopilotStatus] = useState<CopilotStatusResponse | null>(null);
   const [matrix, setMatrix] = useState<VeMatrixPayload | null>(null);
@@ -395,6 +396,25 @@ export function App() {
             onAskGemini={handleAsk}
           />
         </main>
+      ) : mode === "startup-tune" ? (
+        <StartupTunePanel
+          activeTerxPath={matrix?.loaded_terx_path ?? null}
+          onAppliedToStudio={(nextMatrix, label) => {
+            setMatrix(nextMatrix);
+            if (nextMatrix.tune_history) setRevisions(nextMatrix.tune_history);
+            appendMessage(
+              "assistant",
+              "STARTUP TUNE LOADED",
+              `Loaded safe-start baseline **${label}** (16×16 Base Fuel VE & Base Spark Timing) into Tuning Studio. Connect your Holley USB-CAN cable or log a gentle warmup run to start trimming cells.`
+            );
+            setMode("tuning");
+          }}
+          onAskGemini={(prompt) => {
+            setMode("tuning");
+            handleAsk(prompt);
+          }}
+          onOpenTunePicker={handleOpenTunePicker}
+        />
       ) : (
         <LiveDash channels={channels} historyRef={historyRef} catalog={catalog} fps={fps} />
       )}
@@ -417,6 +437,7 @@ export function App() {
         onSelectPath={handleLoadTerxPath}
         onUploadFile={handleUploadTerxFile}
         onRefreshList={handleRefreshTerxList}
+        onOpenStartupBuilder={() => setMode("startup-tune")}
         onClose={() => setTunePickerOpen(false)}
       />
 

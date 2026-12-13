@@ -27,7 +27,7 @@ class ApiContext:
 
 
 def register_all(app: FastAPI, ctx: ApiContext) -> None:
-    from . import copilot, hardware, optimizer, session_log, telemetry, terx, websocket
+    from . import copilot, hardware, optimizer, session_log, startup, telemetry, terx, websocket
 
-    for module in (telemetry, hardware, optimizer, terx, session_log, copilot, websocket):
+    for module in (telemetry, hardware, optimizer, terx, startup, session_log, copilot, websocket):
         module.register(app, ctx)

@@ -12,6 +12,7 @@ interface TunePickerModalProps {
   onSelectPath: (path: string) => Promise<void>;
   onUploadFile: (file: File) => Promise<void>;
   onRefreshList: () => Promise<void>;
+  onOpenStartupBuilder?: () => void;
   onClose: () => void;
 }
 
@@ -58,6 +59,7 @@ export function TunePickerModal({
   onSelectPath,
   onUploadFile,
   onRefreshList,
+  onOpenStartupBuilder,
   onClose,
 }: TunePickerModalProps) {
   const [query, setQuery] = useState("");
@@ -349,14 +351,30 @@ export function TunePickerModal({
             />
             <span>Prompt to open a tune on startup</span>
           </label>
-          <button
-            type="button"
-            className="header-btn secondary-btn"
-            disabled={Boolean(busyPath)}
-            onClick={onClose}
-          >
-            {isStartupPrompt ? "Skip (Use Default Base VE)" : "Cancel"}
-          </button>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {onOpenStartupBuilder && (
+              <button
+                type="button"
+                className="header-btn secondary-btn open-tune-highlight"
+                disabled={Boolean(busyPath)}
+                onClick={() => {
+                  onClose();
+                  onOpenStartupBuilder();
+                }}
+                title="Starting a brand-new build? Generate a safe first-fire base tune from your engine specs"
+              >
+                🛠️ New Build? Startup Tune
+              </button>
+            )}
+            <button
+              type="button"
+              className="header-btn secondary-btn"
+              disabled={Boolean(busyPath)}
+              onClick={onClose}
+            >
+              {isStartupPrompt ? "Skip (Use Default Base VE)" : "Cancel"}
+            </button>
+          </div>
         </div>
       </div>
     </div>

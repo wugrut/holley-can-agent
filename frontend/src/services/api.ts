@@ -4,6 +4,9 @@ import type {
   CopilotStatusResponse,
   HardwareAdaptersResponse,
   HardwareStatusResponse,
+  StartupBuildSpec,
+  StartupPreset,
+  StartupTuneResponse,
   TerxDiscoverResponse,
   TuneRevision,
   VeMatrixPayload,
@@ -173,5 +176,70 @@ export const api = {
         boost_safety_extrapolate: boostSafetyExtrapolate,
       }),
     });
+  },
+
+  getStartupPresets() {
+    return jsonFetch<{ status: string; presets: StartupPreset[] }>("/api/startup/presets");
+  },
+
+  generateStartupTune(spec: StartupBuildSpec): Promise<StartupTuneResponse> {
+    return jsonFetch("/api/startup/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(spec),
+    });
+  },
+
+  applyStartupToStudio(spec: StartupBuildSpec) {
+    return jsonFetch<{
+      status: string;
+      message: string;
+      startup: StartupTuneResponse;
+      matrix: VeMatrixPayload;
+    }>("/api/startup/apply_studio", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(spec),
+    });
+  },
+
+  patchStartupIntoTerx(
+    spec: StartupBuildSpec,
+    options?: { source_path?: string | null; update_fuel_axes?: boolean; patch_spark?: boolean }
+  ) {
+    return jsonFetch<{
+      status: string;
+      message?: string;
+      output_filename?: string;
+      output_path?: string;
+      crc?: string;
+      spark_patched?: boolean;
+      download_url?: string;
+      matrix?: VeMatrixPayload;
+    }>("/api/startup/patch_terx", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...spec,
+        source_path: options?.source_path || undefined,
+        update_fuel_axes: Boolean(options?.update_fuel_axes),
+        patch_spark: options?.patch_spark ?? true,
+      }),
+    });
+  },
+
+  async downloadStartupGuideHtml(spec: StartupBuildSpec): Promise<{ blob: Blob; filename: string }> {
+    const res = await fetch("/api/startup/export_guide", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(spec),
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}: Failed to export startup guide.`);
+    }
+    const disp = res.headers.get("Content-Disposition") || "";
+    const match = disp.match(/filename="?([^"]+)"?/i);
+    const filename = match ? match[1] : "holley_startup_guide.html";
+    return { blob: await res.blob(), filename };
   },
 };
