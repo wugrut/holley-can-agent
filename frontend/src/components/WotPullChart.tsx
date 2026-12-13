@@ -55,11 +55,11 @@ export function WotPullChart({ scorecard, comparison }: WotPullChartProps) {
       ctx.restore();
     };
 
-    drawSeries(trace.map((p) => p.rpm ?? 0), 2000, 7200, "#00e5ff");
-    drawSeries(trace.map((p) => p.boost ?? p.boost_psig ?? 0), 0, 22, "#a855f7");
-    drawSeries(trace.map((p) => p.target_afr ?? 11.5), 10, 15, "#94a3b8", true);
-    drawSeries(trace.map((p) => p.afr ?? 11.5), 10, 15, "#ffbe0b");
-    drawSeries(trace.map((p) => p.diff_fp ?? 58), 45, 65, "#00e676");
+    drawSeries(trace.map((p) => p.rpm ?? 0), 2000, 7200, "#ef4444");
+    drawSeries(trace.map((p) => p.boost ?? p.boost_psig ?? 0), 0, 22, "#f59e0b");
+    drawSeries(trace.map((p) => p.target_afr ?? 11.5), 10, 15, "#9ca3af", true);
+    drawSeries(trace.map((p) => p.afr ?? 11.5), 10, 15, "#f3f4f6");
+    drawSeries(trace.map((p) => p.diff_fp ?? 58), 45, 65, "#22c55e");
   }, [trace]);
 
   if (!trace || trace.length < 2) return null;

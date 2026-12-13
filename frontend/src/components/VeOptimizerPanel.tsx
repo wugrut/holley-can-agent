@@ -574,7 +574,7 @@ export function VeOptimizerPanel({
           <button
             type="button"
             className="header-btn cta-btn"
-            style={{ background: "#00d084", color: "#0b0f14", fontWeight: 700 }}
+            style={{ background: "#e11d2a", color: "#ffffff", fontWeight: 700 }}
             onClick={async () => {
               await onExportTerx();
               showToast("Exported new versioned .terx tune");

@@ -44,7 +44,7 @@ export function GaugeTile({ config, live, history, editMode, onEdit, onDelete }:
 
     if (history.length < 2) return;
 
-    ctx.strokeStyle = severityClass === "state-danger" ? "#ff4d6d" : "#00e5ff";
+    ctx.strokeStyle = severityClass === "state-danger" ? "#ff2a38" : severityClass === "state-warn" ? "#f59e0b" : "#e11d2a";
     ctx.lineWidth = 2;
     ctx.beginPath();
     history.forEach((pt, idx) => {
@@ -104,7 +104,7 @@ export function GaugeTile({ config, live, history, editMode, onEdit, onDelete }:
             <path
               d="M 20 95 A 70 70 0 0 1 160 95"
               fill="none"
-              stroke={severityClass === "state-danger" ? "#ff4d6d" : severityClass === "state-warn" ? "#ffbe0b" : "#00e5ff"}
+              stroke={severityClass === "state-danger" ? "#ff2a38" : severityClass === "state-warn" ? "#f59e0b" : "#e11d2a"}
               strokeWidth="12"
               strokeLinecap="round"
               strokeDasharray={arcLen}

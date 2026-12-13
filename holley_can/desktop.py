@@ -123,7 +123,7 @@ def run_dashboard_server(
             width=width,
             height=height,
             min_size=(1024, 680),
-            background_color="#0b0f14",
+            background_color="#0c0d10",
         )
         webview.start()
     except Exception as exc:
